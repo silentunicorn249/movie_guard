@@ -1,0 +1,13 @@
+# ==========================================
+# Movie Recommender - Root Docker Compose
+# ==========================================
+# This file includes the backend services and adds the frontend
+
+# Include backend services (mongo, redis, meilisearch, api, worker)
+# Root docker-compose.yml
+include:
+  - path: ./movie_recommender_backend/docker-compose.yml
+    env_file: ./movie_recommender_backend/.env
+
+  - path: ./movie_recommender_frontend/docker-compose.yml
+    env_file: ./movie_recommender_frontend/.env

@@ -1,0 +1,100 @@
+# ==========================================
+# Movie Recommender - Backend Docker Compose
+# ==========================================
+services:
+  # 1. DATABASE
+  mongo:
+    image: mongo:latest
+    container_name: movie_mongo
+    ports:
+      # The :? syntax ensures Docker stops if the variable is missing
+      - "${MONGO_PORT:?MONGO_PORT is required}:27017"
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      - movie_network
+
+  # 2. QUEUE (Redis)
+  redis:
+    image: base-redis
+    container_name: movie_redis
+    ports:
+      - "${REDIS_PORT:?REDIS_PORT is required}:6379"
+    networks:
+      - movie_network
+
+  # 3. SEARCH ENGINE
+  meilisearch:
+    image: getmeili/meilisearch:latest
+    container_name: movie_search
+    ports:
+      - "${MEILI_PORT:?MEILI_PORT is required}:7700"
+    environment:
+      # We check these here to fail fast if secrets are missing
+      - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:?MEILI_MASTER_KEY is required}
+      - MEILI_MAX_INDEXING_MEMORY=${MEILI_MAX_INDEXING_MEMORY:-256Mb} # :- provides a default if missing
+    volumes:
+      - meili_data:/meili_data
+    networks:
+      - movie_network
+
+  # 4. API SERVER
+  api:
+    build: .
+    container_name: movie_api
+    restart: always
+    ports:
+      - "${PORT:?PORT is required}:${PORT}"
+    environment:
+      - PORT=${PORT}
+      - MONGO_DB_NAME=${MONGO_DB_NAME:? MONGO_DB_NAME is required}
+      - MONGO_HOST=mongo
+      - MONGO_PORT=${MONGO_PORT:? MONGO_PORT is required}
+
+      - REDIS_HOST=redis
+      - REDIS_PORT=${REDIS_PORT:?REDIS_PORT is required}
+
+      - MEILI_HOST=meilisearch
+      - MEILI_PORT=${MEILI_PORT:? MEILI_PORT is required}
+      - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:?MEILI_MASTER_KEY is required}
+
+      - CUSTOM_VAR=${CUSTOM_VAR}
+    depends_on:
+      - mongo
+      - redis
+      - meilisearch
+    command: npm start
+    networks:
+      - movie_network
+
+  # 5. WORKER SERVICE
+  worker:
+    build: .
+    container_name: movie_worker
+    restart: always
+    environment:
+      - MONGO_DB_NAME=${MONGO_DB_NAME:? MONGO_DB_NAME is required}
+      - MONGO_HOST=mongo
+      - MONGO_PORT=${MONGO_PORT:? MONGO_PORT is required}
+
+      - REDIS_HOST=redis
+      - REDIS_PORT=${REDIS_PORT}
+
+      - MEILI_HOST=meilisearch
+      - MEILI_PORT=${MEILI_PORT:? MEILI_PORT is required}
+      - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:? MEILI_MASTER_KEY is required}
+    depends_on:
+      - mongo
+      - redis
+      - meilisearch
+    command: node dist/services/worker.js
+    networks:
+      - movie_network
+
+volumes:
+  mongo_data:
+  meili_data:
+
+networks:
+  movie_network:
+    driver: bridge

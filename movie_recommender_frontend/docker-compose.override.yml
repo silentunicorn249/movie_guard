@@ -1,0 +1,13 @@
+# This file is ONLY loaded when running docker-compose inside this folder directly.
+# It is IGNORED when this folder is included from the Root.
+
+services:
+  frontend:
+    # 1. Load variables locally (since 'include' isn't doing it)
+    env_file:
+      - .env
+
+networks:
+  # 2. Create the network locally (since Backend isn't here to do it)
+  movie_network:
+    driver: bridge

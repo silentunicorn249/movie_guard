@@ -1,0 +1,57 @@
+.timestamps-empty {
+    text-align: center;
+    padding: 2rem;
+    color: rgba(255, 255, 255, 0.6);
+    font-style: italic;
+}
+
+.timestamp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.timestamp-item {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 0.75rem;
+    padding: 1rem;
+    transition: all 0.2s ease;
+}
+
+.timestamp-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(102, 126, 234, 0.3);
+}
+
+.timestamp-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 0.75rem;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.timestamp-time {
+    font-family: 'Courier New', monospace;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 0.875rem;
+}
+
+.timestamp-description {
+    color: rgba(255, 255, 255, 0.9);
+    line-height: 1.5;
+}
+
+.spoiler-badge {
+    display: inline-block;
+    margin-left: 0.5rem;
+    padding: 0.25rem 0.5rem;
+    background: rgba(230, 126, 34, 0.2);
+    border: 1px solid rgba(230, 126, 34, 0.3);
+    border-radius: 0.25rem;
+    font-size: 0.75rem;
+    color: #f0b27a;
+}

@@ -1,0 +1,39 @@
+{
+  "name": "movie_recommender",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "worker": "ts-node src/services/worker.ts",
+    "reset": "ts-node src/scripts/reset-db.ts",
+    "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
+    "db:sync-search": "ts-node src/scripts/sync-search.ts",
+    "generate-key": "ts-node src/scripts/generate-search-key.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "axios": "^1.6.8",
+    "bullmq": "^5.65.0",
+    "cheerio": "^1.1.0",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^5.1.0",
+    "meilisearch": "^0.54.0",
+    "mongoose": "^8.20.1",
+    "morgan": "^1.10.1",
+    "unzipper": "^0.12.3"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.5",
+    "@types/mongoose": "^5.11.96",
+    "@types/morgan": "^1.9.10",
+    "@types/node": "^24.10.1",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.9.3"
+  }
+}
