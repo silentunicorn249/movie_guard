@@ -63,7 +63,12 @@ async function downloadFromYIFY(imdbId, language) {
     const searchUrl = `https://yifysubtitles.org/movie-imdb/${imdbId}`;
     
     const { data: pageHtml } = await axios.get(searchUrl, {
-        headers: { 'User-Agent': USER_AGENT },
+        headers: { 
+            'User-Agent': USER_AGENT,
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.5',
+            'Referer': 'https://yifysubtitles.org/'
+        },
         timeout: 10000
     });
     
@@ -75,17 +80,24 @@ async function downloadFromYIFY(imdbId, language) {
     
     $('tbody tr').each((i, elem) => {
         const row = $(elem);
-        const lang = row.find('.flag-cell .sub-lang').text().trim();
+        const lang = row.find('.sub-lang').text().trim();
         const ratingText = row.find('.rating-cell span').text().trim();
-        const downloadLink = row.find('a.subtitle-download').attr('href');
-        const subtitleName = row.find('.subtitle-name').text().toLowerCase();
+        const subtitleLink = row.find('td a[href*="/subtitles/"]').attr('href');
+        const subtitleName = row.find('td a[href*="/subtitles/"]').text().toLowerCase();
+        const isHearingImpaired = row.find('.other-cell .hi-subtitle').length > 0;
         
-        if (lang === language && downloadLink) {
+        if (lang === language && subtitleLink) {
             let score = 0;
             
-            // Prioritize SDH/HI subtitles
-            if (subtitleName.includes('sdh') || subtitleName.includes('hearing impaired') || subtitleName.includes('hi')) {
+            // Prioritize SDH/HI subtitles (they have the marker)
+            if (isHearingImpaired) {
                 score += 100;
+                console.log(`   Found SDH subtitle: ${subtitleName.substring(0, 50)}`);
+            }
+            
+            // Prioritize subtitles with "SDH" or "HI" in the name (as backup)
+            if (subtitleName.includes('sdh') || subtitleName.includes('hearing impaired') || subtitleName.includes('.hi.')) {
+                score += 50;
             }
             
             // Add rating score
@@ -94,16 +106,12 @@ async function downloadFromYIFY(imdbId, language) {
                 score += rating;
             }
             
-            // Prefer high-rating class
-            if (row.hasClass('high-rating')) {
-                score += 50;
-            }
-            
             if (score > bestScore) {
                 bestScore = score;
                 bestSubtitle = {
-                    link: downloadLink,
-                    name: subtitleName
+                    link: subtitleLink,
+                    name: subtitleName,
+                    isSDH: isHearingImpaired
                 };
             }
         }
@@ -113,21 +121,42 @@ async function downloadFromYIFY(imdbId, language) {
         throw new Error('No suitable English subtitles found');
     }
     
-    console.log(`   Found: ${bestSubtitle.name} (score: ${bestScore})`);
+    console.log(`   Selected: ${bestSubtitle.name.substring(0, 60)} (score: ${bestScore}, SDH: ${bestSubtitle.isSDH})`);
     
-    // Download the subtitle
-    const subtitleUrl = bestSubtitle.link.startsWith('http') 
+    // Download the subtitle - navigate to subtitle detail page first
+    const subtitlePageUrl = bestSubtitle.link.startsWith('http') 
         ? bestSubtitle.link 
         : `https://yifysubtitles.org${bestSubtitle.link}`;
     
-    // Get the actual download page
-    const { data: downloadPage } = await axios.get(subtitleUrl, {
-        headers: { 'User-Agent': USER_AGENT },
+    console.log(`   Fetching download page: ${subtitlePageUrl}`);
+    
+    // Get the subtitle detail page
+    const { data: downloadPage } = await axios.get(subtitlePageUrl, {
+        headers: { 
+            'User-Agent': USER_AGENT,
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+            'Referer': searchUrl
+        },
         timeout: 10000
     });
     
     const $download = cheerio.load(downloadPage);
-    const zipDownloadLink = $download('a.download-subtitle').attr('href');
+    
+    // Find the download button/link
+    // Common patterns: .download-subtitle, .btn-download, a[href*="download"]
+    let zipDownloadLink = $download('a.download-subtitle, a.btn-download, a[href*="/subtitle/download"]').first().attr('href');
+    
+    // Sometimes the link is in an onclick JavaScript handler
+    if (!zipDownloadLink) {
+        const downloadButton = $download('button[onclick*="download"], a[onclick*="download"]').first();
+        if (downloadButton.length > 0) {
+            const onclick = downloadButton.attr('onclick') || '';
+            const match = onclick.match(/['"]([^'"]*download[^'"]*)['"]/);
+            if (match) {
+                zipDownloadLink = match[1];
+            }
+        }
+    }
     
     if (!zipDownloadLink) {
         throw new Error('Could not find download link');
