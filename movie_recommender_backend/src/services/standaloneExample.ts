@@ -1,5 +1,5 @@
-const { downloadSubtitle } = require('./subtitleDownloader');
-const fs = require('fs');
+import { downloadSubtitle } from './subtitleDownloader';
+import * as fs from 'fs';
 
 /**
  * Standalone Example: Download a subtitle for a movie by IMDb ID
@@ -12,7 +12,7 @@ const fs = require('fs');
  * 4. Save it to the ./subtitles directory
  */
 
-async function downloadMovieSubtitle() {
+async function downloadMovieSubtitle(): Promise<void> {
     // Example: Download subtitle for "The Matrix" (1999)
     const imdbId = 'tt0133093';
     
@@ -47,7 +47,8 @@ async function downloadMovieSubtitle() {
         }
         
     } catch (error) {
-        console.error(`\n❌ Error: ${error.message}`);
+        const errorMessage = error instanceof Error ? error.message : 'Unknown error';
+        console.error(`\n❌ Error: ${errorMessage}`);
         process.exit(1);
     }
 }
@@ -65,4 +66,4 @@ if (require.main === module) {
         });
 }
 
-module.exports = { downloadMovieSubtitle };
+export { downloadMovieSubtitle };
