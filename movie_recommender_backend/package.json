@@ -9,16 +9,17 @@
     "reset": "ts-node src/scripts/reset-db.ts",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "db:sync-search": "ts-node src/scripts/sync-search.ts",
-    "generate-key": "ts-node src/scripts/generate-search-key.ts"
+    "generate-key": "ts-node src/scripts/generate-search-key.ts",
+    "test:subtitles": "ts-node tests/subtitle-downloader.test.ts"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "axios": "^1.6.8",
+    "axios": "^1.4.0",
     "bullmq": "^5.65.0",
-    "cheerio": "^1.1.0",
+    "cheerio": "1.0.0-rc.12",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
@@ -33,6 +34,7 @@
     "@types/mongoose": "^5.11.96",
     "@types/morgan": "^1.9.10",
     "@types/node": "^24.10.1",
+    "@types/unzipper": "^0.10.11",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.9.3"
   }
