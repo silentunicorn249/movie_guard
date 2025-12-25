@@ -58,7 +58,6 @@ services:
       - MEILI_PORT=${MEILI_PORT:? MEILI_PORT is required}
       - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:?MEILI_MASTER_KEY is required}
 
-      - CUSTOM_VAR=${CUSTOM_VAR}
     depends_on:
       - mongo
       - redis

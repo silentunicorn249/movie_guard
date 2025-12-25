@@ -12,7 +12,6 @@ dotenv.config();
 const MONGO_HOST = process.env.MONGO_HOST!;
 const MONGO_PORT = process.env.MONGO_PORT!;
 const MONGO_DB_NAME = process.env.MONGO_DB_NAME!;
-const custom = process.env.CUSTOM_VAR;
 
 const PORT = process.env.PORT;
 
@@ -31,7 +30,7 @@ app.use(express.json());
 
 // Health check endpoint for Docker
 app.get("/health", (req: Request, res: Response) => {
-  res.status(200).json({ status: `healthy: ${custom}`, timestamp: new Date().toISOString() });
+  res.status(200).json({ status: `healthy`, timestamp: new Date().toISOString() });
 });
 
 app.use("/movies", moviesRouter);

@@ -14,7 +14,7 @@ import * as fs from 'fs';
 
 async function downloadMovieSubtitle(): Promise<void> {
     // Example: Download subtitle for "The Matrix" (1999)
-    const imdbId = 'tt0133093';
+    const imdbId = 'tt0361748';
     
     console.log('🎬 Subtitle Downloader - Standalone Example\n');
     console.log(`Downloading subtitle for IMDb ID: ${imdbId}\n`);
