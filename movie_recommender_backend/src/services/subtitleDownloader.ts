@@ -7,7 +7,6 @@ import * as path from "path";
 import {
   SubtitleSource,
   SubtitleMetadata,
-  SubtitleRequestConfig,
 } from "./types";
 
 /**
@@ -20,7 +19,7 @@ import {
 const DEFAULT_LANGUAGE = "English";
 const SUBTITLE_DIR = "./subtitles";
 const USER_AGENT =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36";
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 // Ensure subtitle directory exists
 if (!existsSync(SUBTITLE_DIR)) {
@@ -169,8 +168,8 @@ class YIFYSource implements SubtitleSource {
       ? zipDownloadLink
       : `https://yifysubtitles.org${zipDownloadLink}`;
 
-    // Download and extract ZIP
-    return await downloadAndExtractZip(zipUrl, imdbId, this.name);
+    // Download and extract ZIP - pass referer to help with Cloudflare
+    return await downloadAndExtractZip(zipUrl, imdbId, this.name, subtitlePageUrl);
   }
 }
 
@@ -184,51 +183,20 @@ class SubdlSource implements SubtitleSource {
     imdbId: string,
     language: string = DEFAULT_LANGUAGE
   ): Promise<string | null> {
-    // Subdl uses a different URL pattern, searching by IMDb ID
-    const searchUrl = `https://subdl.com/subtitle/sd${imdbId.replace(
-      "tt",
-      ""
-    )}/${language.toLowerCase()}`;
-
-    const { data: pageHtml } = await axios.get<string>(searchUrl, {
-      headers: { "User-Agent": USER_AGENT },
-      timeout: 10000,
-    });
-
-    const $ = cheerio.load(pageHtml);
-
-    // Look for SDH/HI subtitles
-    let downloadLink: string | undefined;
-
-    $(".subtitle-entry").each((i, elem) => {
-      const entry = $(elem);
-      const title = entry.find(".subtitle-title").text().toLowerCase();
-      const link = entry.find('a[href*="download"]').attr("href");
-
-      // Prioritize SDH/HI
-      if (
-        (title.includes("sdh") ||
-          title.includes("hi") ||
-          title.includes("hearing impaired")) &&
-        link
-      ) {
-        downloadLink = link;
-        return false; // break
-      } else if (!downloadLink && link) {
-        downloadLink = link; // fallback to any subtitle
-      }
-    });
-
-    if (!downloadLink) {
-      throw new Error("No subtitles found on Subdl");
-    }
-
-    const fileUrl = downloadLink.startsWith("http")
-      ? downloadLink
-      : `https://subdl.com${downloadLink}`;
-
-    // Download the file (might be ZIP or SRT)
-    return await downloadAndExtractZip(fileUrl, imdbId, this.name);
+    // Subdl has moved to a JavaScript-rendered site (Next.js/React)
+    // The old URL pattern no longer works for scraping
+    // New URL: https://subdl.com/s/sd{id} returns server-side rendered HTML
+    // but with null subtitle data that requires JavaScript to load
+    
+    throw new Error(
+      "Subdl is no longer scrapable (JavaScript-rendered site). " +
+      "The site now uses Next.js with client-side data fetching. " +
+      "Consider using their API if available or switching to another source."
+    );
+    
+    // Previous implementation kept for reference:
+    // const searchUrl = `https://subdl.com/s/sd${imdbId.replace("tt", "")}`;
+    // This URL returns HTML but subtitle data is loaded via JavaScript
   }
 }
 
@@ -242,44 +210,22 @@ class OpenSubtitlesSource implements SubtitleSource {
     imdbId: string,
     language: string = DEFAULT_LANGUAGE
   ): Promise<string | null> {
-    // OpenSubtitles.org search by IMDb
-    const searchUrl = `https://www.opensubtitles.org/en/search/sublanguageid-eng/imdbid-${imdbId.replace(
-      "tt",
-      ""
-    )}`;
-
-    const { data: pageHtml } = await axios.get<string>(searchUrl, {
-      headers: { "User-Agent": USER_AGENT },
-      timeout: 10000,
-    });
-
-    const $ = cheerio.load(pageHtml);
-
-    // Find subtitle with hearing impaired flag
-    let bestSubtitle: string | undefined;
-
-    $("#search_results tbody tr").each((i, elem) => {
-      const row = $(elem);
-      const downloadLink = row.find('a[href*="download"]').attr("href");
-      const flags = row.find('img[title*="hearing impaired"]');
-
-      if (downloadLink && flags.length > 0) {
-        bestSubtitle = downloadLink;
-        return false; // break - found SDH
-      } else if (!bestSubtitle && downloadLink) {
-        bestSubtitle = downloadLink; // fallback
-      }
-    });
-
-    if (!bestSubtitle) {
-      throw new Error("No subtitles found on OpenSubtitles.org");
-    }
-
-    const fileUrl = bestSubtitle.startsWith("http")
-      ? bestSubtitle
-      : `https://www.opensubtitles.org${bestSubtitle}`;
-
-    return await downloadAndExtractZip(fileUrl, imdbId, this.name);
+    // OpenSubtitles.org has changed their website structure
+    // Download links now point to external tools (osdownloader.org)
+    // The actual subtitle pages are at /en/subtitleserve/sub/{id}
+    // but these require clicking a JavaScript button to download
+    // The download button triggers a Vue.js event that's not scrapable
+    
+    throw new Error(
+      "OpenSubtitles.org is no longer scrapable (JavaScript-required downloads). " +
+      "The site now uses Vue.js/JavaScript for downloads. " +
+      "Download links point to /en/subtitleserve/sub/{id} pages that require " +
+      "user interaction. Consider using OpenSubtitles API instead."
+    );
+    
+    // Previous implementation attempt kept for reference:
+    // const searchUrl = `https://www.opensubtitles.org/en/search/sublanguageid-eng/imdbid-${imdbId.replace("tt", "")}`;
+    // The search results show subtitles but download requires JavaScript interaction
   }
 }
 
@@ -293,15 +239,32 @@ class OpenSubtitlesSource implements SubtitleSource {
 async function downloadAndExtractZip(
   url: string,
   imdbId: string,
-  source: string
+  source: string,
+  referer?: string
 ): Promise<string> {
   console.log(`   Downloading from: ${url}`);
+
+  const headers: Record<string, string> = {
+    "User-Agent": USER_AGENT,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "same-origin",
+  };
+  
+  if (referer) {
+    headers["Referer"] = referer;
+  }
 
   const response = await axios({
     url: url,
     method: "GET",
     responseType: "stream",
-    headers: { "User-Agent": USER_AGENT },
+    headers: headers,
     timeout: 30000,
     maxRedirects: 5,
   });
