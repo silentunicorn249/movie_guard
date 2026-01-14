@@ -1,4 +1,4 @@
-import axios, { AxiosResponse } from "axios";
+import axios from "axios";
 import * as cheerio from "cheerio";
 import * as unzipper from "unzipper";
 import * as fs from "fs/promises";
@@ -8,11 +8,12 @@ import {
   SubtitleSource,
   SubtitleMetadata,
 } from "./types";
+import { BrowserDownloader } from "./browserDownloader";
 
 /**
- * Standalone Subtitle Downloader Service
+ * Standalone Subtitle Downloader Service (Browser-Enhanced Version)
  * Downloads SDH (Subtitles for Deaf and Hard of Hearing) subtitles from free public websites
- * Supports multiple sources with automatic fallback
+ * Uses Puppeteer to bypass Cloudflare and JavaScript rendering
  */
 
 // Configuration
@@ -26,8 +27,18 @@ if (!existsSync(SUBTITLE_DIR)) {
   mkdirSync(SUBTITLE_DIR, { recursive: true });
 }
 
+// Global browser instance for reuse
+let browserDownloader: BrowserDownloader | null = null;
+
+function getBrowserDownloader(): BrowserDownloader {
+  if (!browserDownloader) {
+    browserDownloader = new BrowserDownloader(SUBTITLE_DIR);
+  }
+  return browserDownloader;
+}
+
 /**
- * YIFY Subtitles Source Implementation
+ * YIFY Subtitles Source Implementation (Browser-Enhanced)
  */
 class YIFYSource implements SubtitleSource {
   readonly name = "YIFY Subtitles";
@@ -38,6 +49,7 @@ class YIFYSource implements SubtitleSource {
   ): Promise<string | null> {
     const searchUrl = `https://yifysubtitles.org/movie-imdb/${imdbId}`;
 
+    // Use axios for search page (usually not blocked)
     const { data: pageHtml } = await axios.get<string>(searchUrl, {
       headers: {
         "User-Agent": USER_AGENT,
@@ -108,9 +120,7 @@ class YIFYSource implements SubtitleSource {
       throw new Error("No suitable English subtitles found");
     }
 
-    // At this point, bestSubtitle is guaranteed to be non-null,
-    // but TypeScript strict mode doesn't always infer this correctly in destructuring
-    const subtitle = bestSubtitle as SubtitleMetadata; // Type assertion
+    const subtitle = bestSubtitle as SubtitleMetadata;
 
     console.log(
       `   Selected: ${subtitle.name.substring(
@@ -153,7 +163,7 @@ class YIFYSource implements SubtitleSource {
       ).first();
       if (downloadButton.length > 0) {
         const onclick = downloadButton.attr("onclick") || "";
-        const match = onclick.match(/['"]([^'"]*download[^'"]*)['"]/);
+        const match = onclick.match(/['"]([ ^'"]*download[^'"]*)['"]/);
         if (match) {
           zipDownloadLink = match[1];
         }
@@ -168,13 +178,23 @@ class YIFYSource implements SubtitleSource {
       ? zipDownloadLink
       : `https://yifysubtitles.org${zipDownloadLink}`;
 
-    // Download and extract ZIP - pass referer to help with Cloudflare
-    return await downloadAndExtractZip(zipUrl, imdbId, this.name, subtitlePageUrl);
+    // Use browser to download ZIP (bypasses Cloudflare)
+    const browser = getBrowserDownloader();
+    await browser.init();
+
+    const downloadedFile = await browser.downloadFile(zipUrl, 15000);
+
+    if (!downloadedFile) {
+      throw new Error("Failed to download subtitle file");
+    }
+
+    // Extract and rename
+    return await extractAndRename(downloadedFile, imdbId, this.name);
   }
 }
 
 /**
- * Subdl Source Implementation
+ * Subdl Source Implementation (Browser-Enhanced)
  */
 class SubdlSource implements SubtitleSource {
   readonly name = "Subdl";
@@ -183,25 +203,73 @@ class SubdlSource implements SubtitleSource {
     imdbId: string,
     language: string = DEFAULT_LANGUAGE
   ): Promise<string | null> {
-    // Subdl has moved to a JavaScript-rendered site (Next.js/React)
-    // The old URL pattern no longer works for scraping
-    // New URL: https://subdl.com/s/sd{id} returns server-side rendered HTML
-    // but with null subtitle data that requires JavaScript to load
-    
-    throw new Error(
-      "Subdl is no longer scrapable (JavaScript-rendered site). " +
-      "The site now uses Next.js with client-side data fetching. " +
-      "Consider using their API if available or switching to another source."
-    );
-    
-    // Previous implementation kept for reference:
-    // const searchUrl = `https://subdl.com/s/sd${imdbId.replace("tt", "")}`;
-    // This URL returns HTML but subtitle data is loaded via JavaScript
+    const searchUrl = `https://subdl.com/s/sd${imdbId.replace("tt", "")}`;
+
+    console.log(`   Fetching JavaScript-rendered page: ${searchUrl}`);
+
+    // Use browser to get rendered content
+    const browser = getBrowserDownloader();
+    await browser.init();
+
+    const page = await browser.createPage();
+
+    try {
+      await page.goto(searchUrl, {
+        waitUntil: "networkidle2",
+        timeout: 30000,
+      });
+
+      // Wait for subtitle elements to render
+      await page.waitForSelector("a", { timeout: 10000 });
+
+      // Extract download links from rendered page
+      const downloadLinks = await page.$$eval('a[href*="/d/"]', (links) =>
+        links.map((link) => ({
+          href: link.getAttribute("href"),
+          text: link.textContent?.toLowerCase() || "",
+        }))
+      );
+
+      await page.close();
+
+      if (downloadLinks.length === 0) {
+        throw new Error("No download links found on Subdl");
+      }
+
+      // Find SDH/HI subtitle
+      let bestLink = downloadLinks.find(
+        (link) =>
+          link.text.includes("sdh") ||
+          link.text.includes("hi") ||
+          link.text.includes("hearing impaired")
+      );
+
+      if (!bestLink) {
+        bestLink = downloadLinks[0]; // Fallback to first subtitle
+      }
+
+      const downloadUrl = bestLink.href?.startsWith("http")
+        ? bestLink.href
+        : `https://subdl.com${bestLink.href}`;
+
+      console.log(`   Downloading from: ${downloadUrl}`);
+
+      const downloadedFile = await browser.downloadFile(downloadUrl, 15000);
+
+      if (!downloadedFile) {
+        throw new Error("Failed to download subtitle file");
+      }
+
+      return await extractAndRename(downloadedFile, imdbId, this.name);
+    } catch (error) {
+      await page.close();
+      throw error;
+    }
   }
 }
 
 /**
- * OpenSubtitles.org Source Implementation
+ * OpenSubtitles.org Source Implementation (Browser-Enhanced)
  */
 class OpenSubtitlesSource implements SubtitleSource {
   readonly name = "OpenSubtitles.org";
@@ -210,109 +278,153 @@ class OpenSubtitlesSource implements SubtitleSource {
     imdbId: string,
     language: string = DEFAULT_LANGUAGE
   ): Promise<string | null> {
-    // OpenSubtitles.org has changed their website structure
-    // Download links now point to external tools (osdownloader.org)
-    // The actual subtitle pages are at /en/subtitleserve/sub/{id}
-    // but these require clicking a JavaScript button to download
-    // The download button triggers a Vue.js event that's not scrapable
+    const searchUrl = `https://www.opensubtitles.org/en/search/sublanguageid-eng/imdbid-${imdbId.replace(
+      "tt",
+      ""
+    )}`;
+
+    console.log(`   Fetching search results: ${searchUrl}`);
+
+    // Get search page
+    const { data: pageHtml } = await axios.get<string>(searchUrl, {
+      headers: { "User-Agent": USER_AGENT },
+      timeout: 15000,
+    });
+
+    const $ = cheerio.load(pageHtml);
+
+    // Find subtitle with hearing impaired flag
+    let bestSubtitleId: string | undefined;
+
+    $("#search_results tbody tr").each((i, elem) => {
+      const row = $(elem);
+      const subtitleLink = row.find('a[href*="/subtitleserve/sub/"]').attr("href");
+      const flags = row.find('img[title*="hearing impaired"]');
+
+      if (subtitleLink && flags.length > 0 && !bestSubtitleId) {
+        const match = subtitleLink.match(/\/sub\/(\d+)/);
+        if (match) {
+          bestSubtitleId = match[1];
+          console.log(`   Found SDH subtitle ID: ${bestSubtitleId}`);
+        }
+      } else if (!bestSubtitleId && subtitleLink) {
+        const match = subtitleLink.match(/\/sub\/(\d+)/);
+        if (match) {
+          bestSubtitleId = match[1];
+        }
+      }
+    });
+
+    if (!bestSubtitleId) {
+      throw new Error("No subtitles found on OpenSubtitles.org");
+    }
+
+    const subtitlePageUrl = `https://www.opensubtitles.org/en/subtitleserve/sub/${bestSubtitleId}`;
     
-    throw new Error(
-      "OpenSubtitles.org is no longer scrapable (JavaScript-required downloads). " +
-      "The site now uses Vue.js/JavaScript for downloads. " +
-      "Download links point to /en/subtitleserve/sub/{id} pages that require " +
-      "user interaction. Consider using OpenSubtitles API instead."
-    );
-    
-    // Previous implementation attempt kept for reference:
-    // const searchUrl = `https://www.opensubtitles.org/en/search/sublanguageid-eng/imdbid-${imdbId.replace("tt", "")}`;
-    // The search results show subtitles but download requires JavaScript interaction
+    console.log(`   Fetching subtitle page: ${subtitlePageUrl}`);
+
+    // Use browser to handle JavaScript download button
+    const browser = getBrowserDownloader();
+    await browser.init();
+
+    const page = await browser.createPage();
+
+    try {
+      await page.goto(subtitlePageUrl, {
+        waitUntil: "networkidle2",
+        timeout: 30000,
+      });
+
+      // Look for download button
+      const downloadButton = await page.$('#bt-dwl-bt, button:has-text("Download")');
+
+      if (!downloadButton) {
+        throw new Error("Download button not found");
+      }
+
+      // Get files before download
+      const filesBefore = existsSync(SUBTITLE_DIR)
+        ? await fs.readdir(SUBTITLE_DIR)
+        : [];
+
+      console.log(`   Clicking download button...`);
+      await downloadButton.click();
+
+      // Wait for download
+      await new Promise((resolve) => setTimeout(resolve, 15000));
+
+      const filesAfter = existsSync(SUBTITLE_DIR)
+        ? await fs.readdir(SUBTITLE_DIR)
+        : [];
+
+      const newFiles = filesAfter.filter((f) => !filesBefore.includes(f));
+
+      await page.close();
+
+      if (newFiles.length === 0) {
+        throw new Error("No file downloaded");
+      }
+
+      const downloadedFile = path.join(SUBTITLE_DIR, newFiles[0]);
+      return await extractAndRename(downloadedFile, imdbId, this.name);
+    } catch (error) {
+      await page.close();
+      throw error;
+    }
   }
 }
 
 /**
- * Download and extract subtitle file from ZIP
- * @param url - URL to download
- * @param imdbId - IMDb ID for filename
- * @param source - Source name for logging
- * @returns Path to extracted subtitle file
+ * Extract subtitle from ZIP and rename to standard format
  */
-async function downloadAndExtractZip(
-  url: string,
+async function extractAndRename(
+  filePath: string,
   imdbId: string,
-  source: string,
-  referer?: string
+  source: string
 ): Promise<string> {
-  console.log(`   Downloading from: ${url}`);
-
-  const headers: Record<string, string> = {
-    "User-Agent": USER_AGENT,
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-    "Accept-Language": "en-US,en;q=0.9",
-    "Accept-Encoding": "gzip, deflate, br",
-    "Connection": "keep-alive",
-    "Upgrade-Insecure-Requests": "1",
-    "Sec-Fetch-Dest": "document",
-    "Sec-Fetch-Mode": "navigate",
-    "Sec-Fetch-Site": "same-origin",
-  };
-  
-  if (referer) {
-    headers["Referer"] = referer;
-  }
-
-  const response = await axios({
-    url: url,
-    method: "GET",
-    responseType: "stream",
-    headers: headers,
-    timeout: 30000,
-    maxRedirects: 5,
-  });
-
-  const contentType = response.headers["content-type"] || "";
   const folderPath = path.join(SUBTITLE_DIR, imdbId);
   const outputPath = path.join(folderPath, `${imdbId}.srt`);
+
   await fs.mkdir(folderPath, { recursive: true });
 
-  // Check if it's a direct SRT file or a ZIP
-  if (contentType.includes("text") || contentType.includes("srt")) {
-    // Direct SRT file
-    const writer = createWriteStream(outputPath);
-    response.data.pipe(writer);
-
-    return new Promise((resolve, reject) => {
-      writer.on("finish", () => {
-        console.log(`   💾 Saved to: ${outputPath}`);
-        resolve(outputPath);
-      });
-      writer.on("error", reject);
-    });
-  } else {
-    // Assume ZIP file
-    return new Promise((resolve, reject) => {
-      let extracted = false;
-
-      response.data
-        .pipe(unzipper.Parse())
-        .on("entry", (entry: unzipper.Entry) => {
-          if (entry.path.endsWith(".srt") && !extracted) {
-            extracted = true;
-            entry.pipe(createWriteStream(outputPath));
-            console.log(`   💾 Extracted: ${entry.path} → ${outputPath}`);
-            entry.on("finish", () => resolve(outputPath));
-          } else {
-            entry.autodrain();
-          }
-        })
-        .on("error", reject)
-        .on("finish", () => {
-          if (!extracted) {
-            reject(new Error("No .srt file found in ZIP"));
-          }
-        });
-    });
+  // Check if it's already an SRT file
+  if (filePath.endsWith(".srt")) {
+    await fs.rename(filePath, outputPath);
+    console.log(`   💾 Saved to: ${outputPath}`);
+    return outputPath;
   }
+
+  // Extract ZIP
+  return new Promise((resolve, reject) => {
+    let extracted = false;
+
+    createReadStream(filePath)
+      .pipe(unzipper.Parse())
+      .on("entry", (entry: unzipper.Entry) => {
+        if (entry.path.endsWith(".srt") && !extracted) {
+          extracted = true;
+          entry.pipe(createWriteStream(outputPath));
+          console.log(`   💾 Extracted: ${entry.path} → ${outputPath}`);
+          entry.on("finish", async () => {
+            // Delete ZIP file
+            await fs.unlink(filePath);
+            resolve(outputPath);
+          });
+        } else {
+          entry.autodrain();
+        }
+      })
+      .on("error", reject)
+      .on("finish", () => {
+        if (!extracted) {
+          reject(new Error("No .srt file found in ZIP"));
+        }
+      });
+  });
 }
+
+// Import for createReadStream
+import { createReadStream } from "fs";
 
 /**
  * Main function to download subtitles with automatic fallback
@@ -341,6 +453,13 @@ export async function downloadSubtitle(
       const result = await source.download(imdbId, language);
       if (result) {
         console.log(`✅ Successfully downloaded from ${source.name}`);
+        
+        // Close browser after successful download
+        if (browserDownloader) {
+          await browserDownloader.close();
+          browserDownloader = null;
+        }
+        
         return result;
       }
     } catch (error) {
@@ -350,9 +469,15 @@ export async function downloadSubtitle(
     }
   }
 
+  // Close browser if all failed
+  if (browserDownloader) {
+    await browserDownloader.close();
+    browserDownloader = null;
+  }
+
   console.log("\n❌ All sources failed. No subtitles found.");
   return null;
 }
 
 // Export individual sources for testing
-export { YIFYSource, SubdlSource, OpenSubtitlesSource, downloadAndExtractZip };
+export { YIFYSource, SubdlSource, OpenSubtitlesSource };

@@ -78,43 +78,63 @@ export class BrowserDownloader {
     try {
       console.log(`   Navigating to: ${url}`);
 
-      // Navigate to the URL
+      // Set up download tracking via CDP
+      const client = await page.target().createCDPSession();
+      
+      let downloadPath: string | null = null;
+      let downloadComplete = false;
+
+      client.on('Browser.downloadProgress', (event: any) => {
+        if (event.state === 'completed') {
+          downloadComplete = true;
+          downloadPath = path.join(this.downloadPath, path.basename(event.guid || url));
+        } else if (event.state === 'canceled') {
+          console.log(`   ⚠️  Download canceled`);
+        }
+      });
+
+      // Navigate to trigger download
       await page.goto(url, {
-        waitUntil: "networkidle2",
+        waitUntil: "domcontentloaded",
         timeout: 30000,
       });
 
-      // Get list of files before download
-      const filesBefore = fs.existsSync(this.downloadPath)
-        ? fs.readdirSync(this.downloadPath)
-        : [];
-
-      // Wait for download to complete
-      await new Promise((resolve) => setTimeout(resolve, waitForDownloadMs));
-
-      // Get list of files after download
-      const filesAfter = fs.existsSync(this.downloadPath)
-        ? fs.readdirSync(this.downloadPath)
-        : [];
-
-      // Find new file
-      const newFiles = filesAfter.filter((f) => !filesBefore.includes(f));
-
-      if (newFiles.length > 0) {
-        const downloadedFile = path.join(this.downloadPath, newFiles[0]);
-        console.log(`   ✅ Downloaded: ${newFiles[0]}`);
-        return downloadedFile;
+      // Wait for download to complete or timeout
+      const startTime = Date.now();
+      while (!downloadComplete && (Date.now() - startTime) < waitForDownloadMs) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        
+        // Also check filesystem as fallback
+        if (!downloadComplete && fs.existsSync(this.downloadPath)) {
+          const files = fs.readdirSync(this.downloadPath);
+          const newZipOrSrt = files.find(f => 
+            (f.endsWith('.zip') || f.endsWith('.srt')) && 
+            !f.endsWith('.crdownload') && 
+            !f.endsWith('.tmp')
+          );
+          if (newZipOrSrt) {
+            downloadPath = path.join(this.downloadPath, newZipOrSrt);
+            downloadComplete = true;
+            break;
+          }
+        }
       }
 
-      console.log(`   ⚠️  No new file detected`);
+      await page.close();
+
+      if (downloadPath && fs.existsSync(downloadPath)) {
+        console.log(`   ✅ Downloaded: ${path.basename(downloadPath)}`);
+        return downloadPath;
+      }
+
+      console.log(`   ⚠️  No file downloaded after ${waitForDownloadMs}ms`);
       return null;
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "Unknown error";
       console.log(`   ❌ Download failed: ${errorMessage}`);
-      return null;
-    } finally {
       await page.close();
+      return null;
     }
   }
 
