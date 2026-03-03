@@ -12,7 +12,11 @@
     "download": "ts-node src/services/standaloneExample.ts",
     "generate-key": "ts-node src/scripts/generate-search-key.ts",
     "test:subtitles": "ts-node tests/subtitle-downloader.test.ts",
-    "test:adk": "ts-node src/services/adk_ex.ts"
+    "test:adk": "ts-node src/services/adk_ex.ts",
+    "test:scraper": "ts-node tests/sceneScraper.test.ts",
+    "test:scraper:kids": "ts-node tests/scraping/kidsInMind.test.ts",
+    "test:scraper:imdb": "ts-node tests/scraping/imdb.test.ts",
+    "test:scraper:dtdd": "ts-node tests/scraping/doesthedogdie.test.ts"
   },
   "keywords": [],
   "author": "",
@@ -40,6 +44,9 @@
     "meilisearch": "^0.54.0",
     "mongoose": "^8.20.1",
     "morgan": "^1.10.1",
+    "playwright": "^1.57.0",
+    "playwright-extra": "^4.3.6",
+    "playwright-extra-plugin-stealth": "^0.0.1",
     "puppeteer": "^24.34.0",
     "puppeteer-extra": "^3.3.6",
     "puppeteer-extra-plugin-stealth": "^2.11.2",
