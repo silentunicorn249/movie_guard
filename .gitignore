@@ -2,3 +2,6 @@
 .DS_Store
 *srt
 *.html
+*.pyc
+
+.env
