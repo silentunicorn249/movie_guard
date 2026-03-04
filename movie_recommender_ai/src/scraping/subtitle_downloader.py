@@ -2,13 +2,18 @@ import os
 import zipfile
 import re
 import asyncio
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Callable, Awaitable, List
 import shutil
 from bs4 import BeautifulSoup
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, Browser, BrowserContext
 
 DEFAULT_LANGUAGE = "English"
 SUBTITLE_DIR = "./subtitles"
+MAX_CONCURRENT_DOWNLOADS = 3
+
+# Type alias for progress callbacks: (imdb_id, message) -> None
+ProgressCallback = Callable[[str, str], Awaitable[None]]
+
 
 class SubtitleSource:
     name: str
@@ -116,7 +121,7 @@ class YIFYSource(SubtitleSource):
                 button = soup.select_one('button[onclick*="download"], a[onclick*="download"]')
                 if button:
                     onclick = button.get("onclick", "")
-                    match = re.search(r"['\"]([ ^'\"]*download[^'\"]*)['\"]", onclick)
+                    match = re.search(r"""['"]([ ^'"]*download[^'"]*)['"]""", onclick)
                     if match:
                         zip_download_link = match.group(1)
             
@@ -278,37 +283,145 @@ class OpenSubtitlesSource(SubtitleSource):
             await page.close()
 
 
-async def download_subtitle_async(imdb_id: str, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+async def _create_browser(playwright) -> Browser:
+    """Launch a Chromium browser with stealth settings."""
+    return await playwright.chromium.launch(
+        headless=True,
+        args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled']
+    )
+
+
+async def _create_context(browser: Browser) -> BrowserContext:
+    """Create a browser context with stealth settings and download support."""
+    context = await browser.new_context(
+        user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        viewport={'width': 1920, 'height': 1080},
+        accept_downloads=True
+    )
+    await context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+    return context
+
+
+async def _report_progress(on_progress: Optional[ProgressCallback], imdb_id: str, message: str) -> None:
+    """Safely call progress callback if provided."""
+    if on_progress:
+        await on_progress(imdb_id, message)
+
+
+async def download_subtitle_async(
+    imdb_id: str,
+    language: str = DEFAULT_LANGUAGE,
+    browser: Optional[Browser] = None,
+    context: Optional[BrowserContext] = None,
+    on_progress: Optional[ProgressCallback] = None,
+) -> Optional[str]:
+    """
+    Download subtitles for a single movie.
+
+    If browser/context are provided, they will be reused (caller manages lifecycle).
+    If not provided, a new browser is launched and closed automatically.
+
+    Args:
+        imdb_id: IMDb ID (e.g., 'tt0133093')
+        language: Subtitle language (default: 'English')
+        browser: Optional shared Browser instance
+        context: Optional shared BrowserContext
+        on_progress: Optional async callback for progress updates
+    """
     print(f"\n🎬 Downloading {language} SDH subtitles for IMDb ID: {imdb_id}")
+    await _report_progress(on_progress, imdb_id, "Starting download")
     sources = [YIFYSource(), SubdlSource(), OpenSubtitlesSource()]
-    
-    async with async_playwright() as p:
-        browser = await p.chromium.launch(
-            headless=True,
-            args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled']
-        )
-        context = await browser.new_context(
-            user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            viewport={'width': 1920, 'height': 1080},
-            accept_downloads=True
-        )
-        
-        # Add stealth scripts to context
-        await context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
-        
+
+    owns_browser = browser is None
+    owns_context = context is None
+    playwright_instance = None
+
+    try:
+        if owns_browser:
+            playwright_instance = await async_playwright().start()
+            browser = await _create_browser(playwright_instance)
+            await _report_progress(on_progress, imdb_id, "Browser launched")
+
+        if owns_context:
+            context = await _create_context(browser)
+
         for source in sources:
+            await _report_progress(on_progress, imdb_id, f"Trying {source.name}")
             result = await source.download(imdb_id, context, language)
             if result:
                 print(f"✅ Successfully downloaded from {source.name}")
-                await browser.close()
+                await _report_progress(on_progress, imdb_id, f"Success via {source.name}")
                 return result
-                
-        await browser.close()
-            
+
+    finally:
+        if owns_context and context:
+            await context.close()
+        if owns_browser and browser:
+            await browser.close()
+        if playwright_instance:
+            await playwright_instance.stop()
+
     print("\n❌ All sources failed. No subtitles found.")
+    await _report_progress(on_progress, imdb_id, "All sources failed")
     return None
 
+
+async def download_subtitles_batch(
+    imdb_ids: List[str],
+    language: str = DEFAULT_LANGUAGE,
+    max_concurrent: int = MAX_CONCURRENT_DOWNLOADS,
+    on_progress: Optional[ProgressCallback] = None,
+) -> Dict[str, Optional[str]]:
+    """
+    Download subtitles for multiple movies concurrently using a shared browser.
+
+    Uses one Chromium instance with separate browser contexts per request,
+    limited by a semaphore to cap concurrent downloads.
+
+    Args:
+        imdb_ids: List of IMDb IDs to download subtitles for
+        language: Subtitle language (default: 'English')
+        max_concurrent: Maximum concurrent downloads (default: 3)
+        on_progress: Optional async callback (imdb_id, message) for progress
+
+    Returns:
+        Dict mapping each imdb_id to the downloaded file path (or None if failed)
+    """
+    results: Dict[str, Optional[str]] = {}
+    semaphore = asyncio.Semaphore(max_concurrent)
+
+    async with async_playwright() as p:
+        browser = await _create_browser(p)
+        await _report_progress(on_progress, "*", f"Shared browser launched for {len(imdb_ids)} downloads")
+
+        async def _download_one(imdb_id: str) -> None:
+            async with semaphore:
+                # Each request gets its own context for isolation
+                context = await _create_context(browser)
+                try:
+                    result = await download_subtitle_async(
+                        imdb_id,
+                        language,
+                        browser=browser,
+                        context=context,
+                        on_progress=on_progress,
+                    )
+                    results[imdb_id] = result
+                finally:
+                    await context.close()
+
+        tasks = [_download_one(imdb_id) for imdb_id in imdb_ids]
+        await asyncio.gather(*tasks, return_exceptions=False)
+        await browser.close()
+
+    return results
+
+
 def download_subtitle(imdb_id: str, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+    """
+    Sync convenience wrapper for download_subtitle_async.
+
+    WARNING: This blocks the calling thread. For concurrent downloads, use
+    download_subtitle_async() with asyncio.gather() or download_subtitles_batch().
+    """
     return asyncio.run(download_subtitle_async(imdb_id, language))
-
-

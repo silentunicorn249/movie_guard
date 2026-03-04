@@ -27,14 +27,23 @@ if (!existsSync(SUBTITLE_DIR)) {
   mkdirSync(SUBTITLE_DIR, { recursive: true });
 }
 
-// Global browser instance for reuse
-let browserDownloader: BrowserDownloader | null = null;
+// Global browser instance for reuse (lazy-init Promise pattern to prevent race conditions)
+let browserDownloaderPromise: Promise<BrowserDownloader> | null = null;
 
-function getBrowserDownloader(): BrowserDownloader {
-  if (!browserDownloader) {
-    browserDownloader = new BrowserDownloader(SUBTITLE_DIR);
+/**
+ * Get or create the shared BrowserDownloader instance.
+ * Uses a Promise-based lazy init to prevent race conditions when
+ * multiple concurrent calls arrive before the first init completes.
+ */
+function getBrowserDownloader(): Promise<BrowserDownloader> {
+  if (!browserDownloaderPromise) {
+    browserDownloaderPromise = (async () => {
+      const bd = new BrowserDownloader(SUBTITLE_DIR);
+      await bd.init();
+      return bd;
+    })();
   }
-  return browserDownloader;
+  return browserDownloaderPromise;
 }
 
 /**
@@ -179,8 +188,7 @@ class YIFYSource implements SubtitleSource {
       : `https://yifysubtitles.org${zipDownloadLink}`;
 
     // Use browser to download ZIP (bypasses Cloudflare)
-    const browser = getBrowserDownloader();
-    await browser.init();
+    const browser = await getBrowserDownloader();
 
     const downloadedFile = await browser.downloadFile(zipUrl, 15000);
 
@@ -208,8 +216,7 @@ class SubdlSource implements SubtitleSource {
     console.log(`   Fetching JavaScript-rendered page: ${searchUrl}`);
 
     // Use browser to get rendered content
-    const browser = getBrowserDownloader();
-    await browser.init();
+    const browser = await getBrowserDownloader();
 
     const page = await browser.createPage();
 
@@ -324,8 +331,7 @@ class OpenSubtitlesSource implements SubtitleSource {
     console.log(`   Fetching subtitle page: ${subtitlePageUrl}`);
 
     // Use browser to handle JavaScript download button
-    const browser = getBrowserDownloader();
-    await browser.init();
+    const browser = await getBrowserDownloader();
 
     const page = await browser.createPage();
 
@@ -455,9 +461,10 @@ export async function downloadSubtitle(
         console.log(`✅ Successfully downloaded from ${source.name}`);
         
         // Close browser after successful download
-        if (browserDownloader) {
-          await browserDownloader.close();
-          browserDownloader = null;
+        if (browserDownloaderPromise) {
+          const bd = await browserDownloaderPromise;
+          await bd.close();
+          browserDownloaderPromise = null;
         }
         
         return result;
@@ -470,9 +477,10 @@ export async function downloadSubtitle(
   }
 
   // Close browser if all failed
-  if (browserDownloader) {
-    await browserDownloader.close();
-    browserDownloader = null;
+  if (browserDownloaderPromise) {
+    const bd = await browserDownloaderPromise;
+    await bd.close();
+    browserDownloaderPromise = null;
   }
 
   console.log("\n❌ All sources failed. No subtitles found.");

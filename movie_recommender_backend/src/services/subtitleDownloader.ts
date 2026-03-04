@@ -8,9 +8,35 @@ import { SubtitleSource, SubtitleMetadata } from "./types";
 
 const DEFAULT_LANGUAGE = "English";
 const SUBTITLE_DIR = "./subtitles";
+const MAX_CONCURRENT_DOWNLOADS = 3;
 
 if (!existsSync(SUBTITLE_DIR)) {
   mkdirSync(SUBTITLE_DIR, { recursive: true });
+}
+
+/**
+ * Progress callback type: (imdbId, message) => void
+ */
+type ProgressCallback = (imdbId: string, message: string) => void;
+
+/**
+ * Options for download functions
+ */
+interface DownloadOptions {
+  /** Shared browser instance to reuse (caller manages lifecycle) */
+  browser?: Browser;
+  /** Progress callback for status updates */
+  onProgress?: ProgressCallback;
+}
+
+/**
+ * Options for batch download
+ */
+interface BatchDownloadOptions {
+  /** Maximum concurrent downloads (default: 3) */
+  maxConcurrent?: number;
+  /** Progress callback for status updates */
+  onProgress?: ProgressCallback;
 }
 
 async function extractAndRename(
@@ -52,6 +78,29 @@ async function extractAndRename(
           reject(new Error("No .srt file found in ZIP"));
         }
       });
+  });
+}
+
+/**
+ * Create a browser context with stealth settings and download support
+ */
+async function createStealthContext(browser: Browser): Promise<BrowserContext> {
+  const context = await browser.newContext({
+    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    viewport: { width: 1920, height: 1080 },
+    acceptDownloads: true
+  });
+  await context.addInitScript("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})");
+  return context;
+}
+
+/**
+ * Launch a Chromium browser with stealth settings
+ */
+async function launchBrowser(): Promise<Browser> {
+  return chromium.launch({
+    headless: true,
+    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-blink-features=AutomationControlled"]
   });
 }
 
@@ -124,7 +173,7 @@ export class YIFYSource implements SubtitleSource {
         const downloadButton = $download('button[onclick*="download"], a[onclick*="download"]').first();
         if (downloadButton.length > 0) {
           const onclick = downloadButton.attr("onclick") || "";
-          const match = onclick.match(/['"]([ ^'"]*download[^'"]*)['"]/);
+          const match = onclick.match(/['"]([  ^'"]*download[^'"]*)['"]/);
           if (match) zipDownloadLink = match[1];
         }
       }
@@ -291,11 +340,19 @@ export class OpenSubtitlesSource implements SubtitleSource {
   }
 }
 
+/**
+ * Download subtitles for a single movie.
+ * 
+ * If options.browser is provided, it will be reused (caller manages lifecycle).
+ * If not provided, a new browser is launched and closed automatically.
+ */
 export async function downloadSubtitle(
   imdbId: string,
-  language: string = DEFAULT_LANGUAGE
+  language: string = DEFAULT_LANGUAGE,
+  options?: DownloadOptions
 ): Promise<string | null> {
   console.log(`\n🎬 Downloading ${language} SDH subtitles for IMDb ID: ${imdbId}`);
+  options?.onProgress?.(imdbId, "Starting download");
   
   const sources: SubtitleSource[] = [
     new YIFYSource(),
@@ -303,31 +360,82 @@ export async function downloadSubtitle(
     new OpenSubtitlesSource(),
   ];
 
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-blink-features=AutomationControlled"]
-  });
-  
-  const context = await browser.newContext({
-    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    viewport: { width: 1920, height: 1080 },
-    acceptDownloads: true
-  });
-  
-  await context.addInitScript("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})");
+  const ownsBrowser = !options?.browser;
+  const browser = options?.browser ?? await launchBrowser();
+  options?.onProgress?.(imdbId, "Browser ready");
+
+  const context = await createStealthContext(browser);
 
   try {
     for (const source of sources) {
+      options?.onProgress?.(imdbId, `Trying ${source.name}`);
       const result = await source.download(imdbId, context, language);
       if (result) {
         console.log(`✅ Successfully downloaded from ${source.name}`);
+        options?.onProgress?.(imdbId, `Success via ${source.name}`);
         return result;
       }
     }
   } finally {
-    await browser.close();
+    await context.close();
+    if (ownsBrowser) {
+      await browser.close();
+    }
   }
 
   console.log("\n❌ All sources failed. No subtitles found.");
+  options?.onProgress?.(imdbId, "All sources failed");
   return null;
+}
+
+/**
+ * Download subtitles for multiple movies concurrently using a shared browser.
+ * 
+ * Uses one Chromium instance with separate browser contexts per request,
+ * limited to maxConcurrent simultaneous downloads.
+ * 
+ * @param imdbIds - List of IMDb IDs to download subtitles for
+ * @param language - Subtitle language (default: 'English')
+ * @param options - Batch download options (maxConcurrent, onProgress)
+ * @returns Map of imdbId to downloaded file path (or null if failed)
+ */
+export async function downloadSubtitles(
+  imdbIds: string[],
+  language: string = DEFAULT_LANGUAGE,
+  options?: BatchDownloadOptions
+): Promise<Map<string, string | null>> {
+  const maxConcurrent = options?.maxConcurrent ?? MAX_CONCURRENT_DOWNLOADS;
+  const results = new Map<string, string | null>();
+
+  const browser = await launchBrowser();
+  options?.onProgress?.("*", `Shared browser launched for ${imdbIds.length} downloads`);
+
+  try {
+    // Simple Promise-based concurrency limiter
+    const executing = new Set<Promise<void>>();
+
+    for (const imdbId of imdbIds) {
+      const task = (async () => {
+        const result = await downloadSubtitle(imdbId, language, {
+          browser,
+          onProgress: options?.onProgress,
+        });
+        results.set(imdbId, result);
+      })();
+
+      executing.add(task);
+      task.finally(() => executing.delete(task));
+
+      if (executing.size >= maxConcurrent) {
+        await Promise.race(executing);
+      }
+    }
+
+    // Wait for all remaining
+    await Promise.all(executing);
+  } finally {
+    await browser.close();
+  }
+
+  return results;
 }

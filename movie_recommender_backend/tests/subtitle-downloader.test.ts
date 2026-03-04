@@ -1,4 +1,4 @@
-import { downloadSubtitle } from '../src/services/subtitleDownloader';
+import { downloadSubtitle, downloadSubtitles } from '../src/services/subtitleDownloader';
 import { TestMovie, TestResult } from '../src/services/types';
 
 /**
@@ -64,7 +64,48 @@ async function testSubtitleDownloader(): Promise<void> {
         }
     }
     
-    // Print summary
+    printSummary(results);
+}
+
+/**
+ * Test concurrent batch downloads using shared browser
+ */
+async function testBatchSubtitleDownloader(): Promise<void> {
+    console.log('\n🎬 Batch Subtitle Downloader Test (Concurrent)');
+    console.log('================================================\n');
+
+    const testImdbIds = ['tt0133093', 'tt1375666', 'tt0816692']; // Matrix, Inception, Interstellar
+
+    console.log(`Downloading ${testImdbIds.length} movies concurrently (shared browser)...\n`);
+
+    const results = await downloadSubtitles(testImdbIds, 'English', {
+        maxConcurrent: 3,
+        onProgress: (imdbId, message) => {
+            console.log(`   [${imdbId}] ${message}`);
+        },
+    });
+
+    console.log('\n' + '='.repeat(60));
+    console.log('📊 BATCH TEST SUMMARY');
+    console.log('='.repeat(60));
+
+    let successCount = 0;
+    results.forEach((path, imdbId) => {
+        if (path) successCount++;
+        const icon = path ? '✅' : '❌';
+        console.log(`${icon} ${imdbId}`);
+        if (path) {
+            console.log(`   → ${path}`);
+        } else {
+            console.log(`   → Failed`);
+        }
+    });
+
+    console.log(`\nTotal: ${results.size} | Success: ${successCount} | Failed: ${results.size - successCount}`);
+    console.log('='.repeat(60));
+}
+
+function printSummary(results: TestResult[]): void {
     console.log('\n\n' + '='.repeat(60));
     console.log('📊 TEST SUMMARY');
     console.log('='.repeat(60));
@@ -87,7 +128,11 @@ async function testSubtitleDownloader(): Promise<void> {
 
 // Run the test
 if (require.main === module) {
-    testSubtitleDownloader()
+    const isBatch = process.argv.includes('--batch');
+
+    const testFn = isBatch ? testBatchSubtitleDownloader : testSubtitleDownloader;
+
+    testFn()
         .then(() => {
             console.log('\n✨ Test completed!\n');
             process.exit(0);
@@ -98,4 +143,4 @@ if (require.main === module) {
         });
 }
 
-export { testSubtitleDownloader };
+export { testSubtitleDownloader, testBatchSubtitleDownloader };
