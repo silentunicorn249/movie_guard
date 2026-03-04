@@ -5,3 +5,4 @@
 *.pyc
 
 .env
+/movie_recommender_ai/subtitles

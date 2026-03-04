@@ -1,0 +1,314 @@
+import os
+import zipfile
+import re
+import asyncio
+from typing import Optional, Dict, Any
+import shutil
+from bs4 import BeautifulSoup
+from playwright.async_api import async_playwright
+
+DEFAULT_LANGUAGE = "English"
+SUBTITLE_DIR = "./subtitles"
+
+class SubtitleSource:
+    name: str
+
+    async def download(self, imdb_id: str, context, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+        raise NotImplementedError()
+
+
+def extract_and_rename(zip_path: str, imdb_id: str) -> str:
+    folder_path = os.path.join(SUBTITLE_DIR, imdb_id)
+    os.makedirs(folder_path, exist_ok=True)
+    output_path = os.path.join(folder_path, f"{imdb_id}.srt")
+
+    if zip_path.endswith('.srt'):
+        shutil.move(zip_path, output_path)
+        print(f"   💾 Saved to: {output_path}")
+        return output_path
+
+    with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+        for file_info in zip_ref.infolist():
+            if file_info.filename.endswith('.srt'):
+                with zip_ref.open(file_info) as source, open(output_path, "wb") as target:
+                    shutil.copyfileobj(source, target)
+                print(f"   💾 Extracted: {file_info.filename} → {output_path}")
+                os.remove(zip_path)
+                return output_path
+
+    raise Exception("No .srt file found in ZIP")
+
+
+class YIFYSource(SubtitleSource):
+    name = "YIFY Subtitles"
+
+    async def download(self, imdb_id: str, context, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+        search_url = f"https://yifysubtitles.org/movie-imdb/{imdb_id}"
+        print(f"\n📡 Trying {self.name}...")
+        
+        page = await context.new_page()
+        try:
+            await page.goto(search_url, wait_until="domcontentloaded")
+            content = await page.content()
+            soup = BeautifulSoup(content, 'html.parser')
+
+            best_subtitle: Optional[Dict[str, Any]] = None
+            best_score = 0
+
+            rows = soup.select("tbody tr")
+            for row in rows:
+                lang_elem = row.select_one(".sub-lang")
+                if not lang_elem: continue
+                lang = lang_elem.text.strip()
+                
+                if lang != language: continue
+                
+                link_elem = row.select_one('td a[href*="/subtitles/"]')
+                if not link_elem: continue
+                
+                subtitle_link = link_elem.get("href")
+                subtitle_name = link_elem.text.strip().lower()
+                
+                is_hearing_impaired = len(row.select(".other-cell .hi-subtitle")) > 0
+                rating_elem = row.select_one(".rating-cell span")
+                rating_text = rating_elem.text.strip() if rating_elem else "0"
+
+                score = 0
+                if is_hearing_impaired:
+                    score += 100
+                    print(f"   Found SDH subtitle: {subtitle_name[:50]}")
+                
+                if "sdh" in subtitle_name or "hearing impaired" in subtitle_name or ".hi." in subtitle_name:
+                    score += 50
+                    
+                try:
+                    score += int(rating_text)
+                except ValueError:
+                    pass
+                
+                if score > best_score:
+                    best_score = score
+                    best_subtitle = {
+                        "link": subtitle_link,
+                        "name": subtitle_name,
+                        "isSDH": is_hearing_impaired,
+                        "score": score
+                    }
+
+            if not best_subtitle:
+                raise Exception("No suitable English subtitles found")
+
+            print(f"   Selected: {best_subtitle['name'][:60]} (score: {best_score}, SDH: {best_subtitle['isSDH']})")
+
+            subtitle_page_url = best_subtitle["link"]
+            if not subtitle_page_url.startswith("http"):
+                subtitle_page_url = f"https://yifysubtitles.org{subtitle_page_url}"
+
+            print(f"   Fetching download page: {subtitle_page_url}")
+            await page.goto(subtitle_page_url, wait_until="domcontentloaded")
+            content = await page.content()
+            soup = BeautifulSoup(content, 'html.parser')
+            
+            download_link_elem = soup.select_one('a.download-subtitle, a.btn-download, a[href*="/subtitle/download"]')
+            zip_download_link = download_link_elem.get("href") if download_link_elem else None
+            
+            if not zip_download_link:
+                button = soup.select_one('button[onclick*="download"], a[onclick*="download"]')
+                if button:
+                    onclick = button.get("onclick", "")
+                    match = re.search(r"['\"]([ ^'\"]*download[^'\"]*)['\"]", onclick)
+                    if match:
+                        zip_download_link = match.group(1)
+            
+            if not zip_download_link:
+                raise Exception("Could not find download link")
+
+            zip_url = zip_download_link
+            if not zip_url.startswith("http"):
+                zip_url = f"https://yifysubtitles.org{zip_url}"
+
+            print(f"   Downloading zip from: {zip_url}")
+            
+            # Start waiting for download
+            async with page.expect_download() as download_info:
+                await page.goto(zip_url)
+            
+            download = await download_info.value
+            os.makedirs(SUBTITLE_DIR, exist_ok=True)
+            temp_zip_path = os.path.join(SUBTITLE_DIR, f"temp_{imdb_id}_yify.zip")
+            await download.save_as(temp_zip_path)
+            
+            return extract_and_rename(temp_zip_path, imdb_id)
+            
+        except Exception as e:
+            print(f"❌ {self.name} failed: {str(e)}")
+            return None
+        finally:
+            await page.close()
+
+
+class SubdlSource(SubtitleSource):
+    name = "Subdl"
+
+    async def download(self, imdb_id: str, context, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+        search_url = f"https://subdl.com/s/sd{imdb_id.replace('tt', '')}"
+        print(f"\n📡 Trying {self.name}...")
+        
+        page = await context.new_page()
+        try:
+            print(f"   Fetching JavaScript-rendered page: {search_url}")
+            await page.goto(search_url, wait_until="domcontentloaded")
+            
+            # Wait for any download links to render and get them
+            try:
+                await page.wait_for_selector('a[href*="/d/"]', timeout=10000)
+            except:
+                pass # might not exist or taking too long
+                
+            content = await page.content()
+            soup = BeautifulSoup(content, 'html.parser')
+            
+            links = soup.select('a[href*="/d/"]')
+            download_links = [{"href": link.get("href"), "text": link.text.strip().lower()} for link in links]
+            
+            if not download_links:
+                raise Exception("No download links found on Subdl")
+
+            best_link = None
+            for link in download_links:
+                if "sdh" in link["text"] or "hi" in link["text"] or "hearing impaired" in link["text"]:
+                    best_link = link
+                    break
+            
+            if not best_link:
+                best_link = download_links[0]
+
+            download_url = best_link["href"]
+            if not download_url.startswith("http"):
+                download_url = f"https://subdl.com{download_url}"
+
+            print(f"   Downloading from: {download_url}")
+            
+            async with page.expect_download() as download_info:
+                await page.goto(download_url)
+                
+            download = await download_info.value
+            os.makedirs(SUBTITLE_DIR, exist_ok=True)
+            temp_zip_path = os.path.join(SUBTITLE_DIR, f"temp_{imdb_id}_subdl.zip")
+            await download.save_as(temp_zip_path)
+
+            return extract_and_rename(temp_zip_path, imdb_id)
+            
+        except Exception as e:
+            print(f"❌ {self.name} failed: {str(e)}")
+            return None
+        finally:
+            await page.close()
+
+
+class OpenSubtitlesSource(SubtitleSource):
+    name = "OpenSubtitles.org"
+
+    async def download(self, imdb_id: str, context, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+        search_url = f"https://www.opensubtitles.org/en/search/sublanguageid-eng/imdbid-{imdb_id.replace('tt', '')}"
+        print(f"\n📡 Trying {self.name}...")
+        
+        page = await context.new_page()
+        try:
+            print(f"   Fetching search results: {search_url}")
+            await page.goto(search_url, wait_until="domcontentloaded")
+            content = await page.content()
+            soup = BeautifulSoup(content, 'html.parser')
+            
+            best_subtitle_id = None
+            
+            for row in soup.select("#search_results tbody tr"):
+                link_elem = row.select_one('a[href*="/subtitleserve/sub/"]')
+                if not link_elem: continue
+                
+                subtitle_link = link_elem.get("href")
+                flags = row.select('img[title*="hearing impaired"]')
+                
+                match = re.search(r'/sub/(\d+)', subtitle_link)
+                if match:
+                    sub_id = match.group(1)
+                    if flags and not best_subtitle_id:
+                        best_subtitle_id = sub_id
+                        print(f"   Found SDH subtitle ID: {best_subtitle_id}")
+                    elif not best_subtitle_id:
+                        best_subtitle_id = sub_id
+
+            if not best_subtitle_id:
+                raise Exception("No subtitles found on OpenSubtitles.org")
+
+            subtitle_page_url = f"https://www.opensubtitles.org/en/subtitleserve/sub/{best_subtitle_id}"
+            print(f"   Fetching subtitle page: {subtitle_page_url}")
+            
+            await page.goto(subtitle_page_url, wait_until="domcontentloaded")
+            
+            print(f"   Downloading from: {subtitle_page_url}")
+            
+            # Click the download button if it exists or navigate to the URL
+            try:
+                download_btn = await page.query_selector('a#bt-dwl-bt, button:has-text("Download")')
+                if download_btn:
+                    async with page.expect_download() as download_info:
+                        await download_btn.click()
+                    download = await download_info.value
+                else:
+                    async with page.expect_download() as download_info:
+                        await page.goto(subtitle_page_url)
+                    download = await download_info.value
+            except Exception as e:
+                # Fallback to direct download
+                async with page.expect_download() as download_info:
+                    await page.goto(subtitle_page_url)
+                download = await download_info.value
+                
+            os.makedirs(SUBTITLE_DIR, exist_ok=True)
+            temp_zip_path = os.path.join(SUBTITLE_DIR, f"temp_{imdb_id}_opensubtitles.zip")
+            await download.save_as(temp_zip_path)
+            
+            return extract_and_rename(temp_zip_path, imdb_id)
+            
+        except Exception as e:
+            print(f"❌ {self.name} failed: {str(e)}")
+            return None
+        finally:
+            await page.close()
+
+
+async def download_subtitle_async(imdb_id: str, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+    print(f"\n🎬 Downloading {language} SDH subtitles for IMDb ID: {imdb_id}")
+    sources = [YIFYSource(), SubdlSource(), OpenSubtitlesSource()]
+    
+    async with async_playwright() as p:
+        browser = await p.chromium.launch(
+            headless=True,
+            args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled']
+        )
+        context = await browser.new_context(
+            user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            viewport={'width': 1920, 'height': 1080},
+            accept_downloads=True
+        )
+        
+        # Add stealth scripts to context
+        await context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+        
+        for source in sources:
+            result = await source.download(imdb_id, context, language)
+            if result:
+                print(f"✅ Successfully downloaded from {source.name}")
+                await browser.close()
+                return result
+                
+        await browser.close()
+            
+    print("\n❌ All sources failed. No subtitles found.")
+    return None
+
+def download_subtitle(imdb_id: str, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+    return asyncio.run(download_subtitle_async(imdb_id, language))
+
+

@@ -14,7 +14,7 @@ export interface SubtitleSource {
      * @param language - Subtitle language (default: 'English')
      * @returns Path to downloaded subtitle file or null if failed
      */
-    download(imdbId: string, language: string): Promise<string | null>;
+    download(imdbId: string, context?: any, language?: string): Promise<string | null>;
 }
 
 /**
