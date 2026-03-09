@@ -1,10 +1,10 @@
 import asyncio
 from typing import List, Set
-from .models import ScraperOptions, ScraperResult, Scene
-from .imdb import ImdbScraper
-from .kids_in_mind import KidsInMindScraper
-from .does_the_dog_die import DoesTheDogDieScraper
-from .cache import get_cached_result, set_cached_result
+from ..models import ScraperOptions, ScraperResult, Scene
+from ..scene_scraper.imdb import ImdbScraper
+from ..scene_scraper.kids_in_mind import KidsInMindScraper
+from ..scene_scraper.does_the_dog_die import DoesTheDogDieScraper
+from ..cache import get_cached_result, set_cached_result
 
 def deduplicate_scenes(scenes: List[Scene]) -> List[Scene]:
     """Remove duplicate scenes based on description similarity"""

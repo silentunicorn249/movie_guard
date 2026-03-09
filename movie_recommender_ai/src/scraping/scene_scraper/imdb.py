@@ -2,7 +2,7 @@ import asyncio
 from typing import List
 from scrapling import StealthyFetcher
 from .base import BaseScraper
-from .models import Scene, SceneType
+from ..models import Scene, SceneType
 
 class ImdbScraper(BaseScraper):
     """

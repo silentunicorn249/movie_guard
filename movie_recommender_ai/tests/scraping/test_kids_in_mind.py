@@ -1,5 +1,5 @@
 import pytest
-from src.scraping.kids_in_mind import KidsInMindScraper
+from src.scraping.scene_scraper.kids_in_mind import KidsInMindScraper
 
 @pytest.mark.asyncio
 async def test_kim_scraper_inception():

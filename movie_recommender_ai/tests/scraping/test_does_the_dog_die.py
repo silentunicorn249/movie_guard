@@ -1,5 +1,5 @@
 import pytest
-from src.scraping.does_the_dog_die import DoesTheDogDieScraper
+from src.scraping.scene_scraper.does_the_dog_die import DoesTheDogDieScraper
 
 @pytest.mark.asyncio
 async def test_dtdd_scraper_inception():

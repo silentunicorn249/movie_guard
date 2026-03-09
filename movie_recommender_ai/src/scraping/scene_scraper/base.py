@@ -1,7 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import List
 import logging
-from .models import Scene
+from ..models import Scene
 
 # Setup basic logging for scrapers
 logger = logging.getLogger("scrapers")

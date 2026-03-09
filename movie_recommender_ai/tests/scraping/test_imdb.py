@@ -1,5 +1,5 @@
 import pytest
-from src.scraping.imdb import ImdbScraper
+from src.scraping.scene_scraper.imdb import ImdbScraper
 
 @pytest.mark.asyncio
 async def test_imdb_scraper_inception():

@@ -2,7 +2,7 @@ import asyncio
 from typing import List
 from playwright.async_api import async_playwright
 from .base import BaseScraper
-from .models import Scene, SceneType
+from ..models import Scene, SceneType
 
 class DoesTheDogDieScraper(BaseScraper):
     """

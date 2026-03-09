@@ -4,7 +4,7 @@ import re
 from bs4 import BeautifulSoup
 from scrapling import StealthyFetcher
 from .base import BaseScraper
-from .models import Scene, SceneType
+from ..models import Scene, SceneType
 
 class KidsInMindScraper(BaseScraper):
     def __init__(self):
