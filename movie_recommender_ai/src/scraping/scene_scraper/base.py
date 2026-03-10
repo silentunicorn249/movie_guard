@@ -1,7 +1,10 @@
-from abc import ABC, abstractmethod
-from typing import List
 import logging
+from abc import ABC, abstractmethod
+from typing import List, Optional
+
+from ..cache import get_cached_scenes, set_cached_scenes
 from ..models import Scene
+
 
 # Setup basic logging for scrapers
 logger = logging.getLogger("scrapers")
@@ -20,10 +23,29 @@ class BaseScraper(ABC):
         self.source_name = source_name
         self.logger = logging.getLogger(f"scrapers.{source_name}")
 
-    @abstractmethod
     async def scrape(self, identifier: str) -> List[Scene]:
         """
-        Scrape scenes from the source.
+        Scrape scenes from the source with caching.
+        """
+        # 1. Check Cache
+        cached = get_cached_scenes(self.source_name, identifier)
+        if cached is not None:
+            self.log(f"Cache hit for {identifier}")
+            return cached
+
+        # 2. Scrape if not cached
+        self.log(f"Cache miss for {identifier}, scraping...")
+        scenes = await self._scrape(identifier)
+
+        # 3. Save to cache
+        set_cached_scenes(self.source_name, identifier, scenes)
+        
+        return scenes
+
+    @abstractmethod
+    async def _scrape(self, identifier: str) -> List[Scene]:
+        """
+        Actual scraping implementation to be overridden by subclasses.
         
         Args:
             identifier: Movie identifier (could be title, IMDb ID, etc.)
@@ -43,3 +65,4 @@ class BaseScraper(ABC):
     def log_error(self, error: Exception | str) -> None:
         """Helper method to log errors."""
         self.logger.error(str(error))
+

@@ -1,5 +1,5 @@
 import pytest
-from movie_recommender_ai.src.scraping.subtitle_scraper.subtitle_getter import get_subtitles
+from src.scraping.subtitle_scraper.subtitle_getter import get_subtitles
 from src.scraping.models import ScraperOptions
 
 @pytest.mark.asyncio

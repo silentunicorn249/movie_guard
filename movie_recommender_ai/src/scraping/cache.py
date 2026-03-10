@@ -1,7 +1,7 @@
 import json
 import os
 import hashlib
-from typing import Optional
+from typing import Optional, List
 from .models import ScraperResult, Scene
 
 # Determine the absolute path for the cache directory
@@ -49,3 +49,35 @@ def set_cached_result(movie_title: Optional[str], imdb_id: Optional[str], result
             json.dump(data, f, indent=2)
     except Exception as e:
         print(f"Failed to write cache: {e}")
+
+def get_cached_scenes(source_name: str, identifier: str) -> Optional[List[Scene]]:
+    """Retrieve cached scenes for a specific scraper and identifier."""
+    key_input = f"{source_name}_{identifier}".lower()
+    key = hashlib.md5(key_input.encode('utf-8')).hexdigest()
+    cache_path = os.path.join(CACHE_DIR, f"{key}.json")
+    
+    if os.path.exists(cache_path):
+        try:
+            with open(cache_path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            return [Scene(**s) for s in data]
+        except Exception as e:
+            print(f"Failed to read scene cache: {e}")
+            return None
+    return None
+
+def set_cached_scenes(source_name: str, identifier: str, scenes: List[Scene]) -> None:
+    """Save scenes for a specific scraper and identifier to local cache."""
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        key_input = f"{source_name}_{identifier}".lower()
+        key = hashlib.md5(key_input.encode('utf-8')).hexdigest()
+        cache_path = os.path.join(CACHE_DIR, f"{key}.json")
+        
+        data = [s.model_dump() for s in scenes]
+        
+        with open(cache_path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=2)
+    except Exception as e:
+        print(f"Failed to write scene cache: {e}")
+

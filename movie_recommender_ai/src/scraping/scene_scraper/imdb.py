@@ -12,7 +12,7 @@ class ImdbScraper(BaseScraper):
     def __init__(self):
         super().__init__('imdb')
 
-    async def scrape(self, imdb_id: str) -> List[Scene]:
+    async def _scrape(self, imdb_id: str) -> List[Scene]:
         """
         Scrape IMDb Parental Guide for gory and sexual scenes
         """

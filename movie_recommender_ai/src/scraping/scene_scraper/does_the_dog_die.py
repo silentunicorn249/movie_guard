@@ -12,7 +12,7 @@ class DoesTheDogDieScraper(BaseScraper):
     def __init__(self):
         super().__init__('doesthedogdie')
 
-    async def scrape(self, movie_title: str) -> List[Scene]:
+    async def _scrape(self, movie_title: str) -> List[Scene]:
         scenes: List[Scene] = []
         try:
             self.log(f"Fetching with Playwright for: {movie_title}")

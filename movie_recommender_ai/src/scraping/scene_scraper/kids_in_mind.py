@@ -26,7 +26,7 @@ class KidsInMindScraper(BaseScraper):
                 scenes.append(Scene(description=description, type=scene_type, source=self.source_name))
         return scenes
 
-    async def scrape(self, movie_title: str) -> List[Scene]:
+    async def _scrape(self, movie_title: str) -> List[Scene]:
         scenes: List[Scene] = []
         fetcher = None
         try:
