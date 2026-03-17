@@ -2,7 +2,7 @@ import asyncio
 from typing import List
 from scrapling import StealthyFetcher
 from .base import BaseScraper
-from ..models import Scene, SceneType
+from ..models import Scene, SceneType, validate_imdb_id
 
 class ImdbScraper(BaseScraper):
     """
@@ -16,6 +16,7 @@ class ImdbScraper(BaseScraper):
         """
         Scrape IMDb Parental Guide for gory and sexual scenes
         """
+        validate_imdb_id(imdb_id)
         scenes: List[Scene] = []
         try:
             url = f"https://www.imdb.com/title/{imdb_id}/parentalguide"

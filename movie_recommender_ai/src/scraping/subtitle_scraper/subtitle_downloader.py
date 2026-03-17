@@ -9,6 +9,7 @@ import socket
 import shutil
 from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright, Browser, BrowserContext
+from ..models import validate_imdb_id
 
 DEFAULT_LANGUAGE = "English"
 SUBTITLE_DIR = "./subtitles"
@@ -466,6 +467,7 @@ async def download_subtitle_async(
         context: Optional shared BrowserContext
         on_progress: Optional async callback for progress updates
     """
+    validate_imdb_id(imdb_id)
     print(f"\n🎬 Downloading {language} SDH subtitles for IMDb ID: {imdb_id}")
     await _report_progress(on_progress, imdb_id, "Starting download")
     sources = [YIFYSource(), SubdlSource(), OpenSubtitlesSource()]
@@ -525,6 +527,10 @@ async def download_subtitles_batch(
     Returns:
         Dict mapping each imdb_id to the downloaded file path (or None if failed)
     """
+    # Validate all IMDb IDs upfront before launching browser
+    for imdb_id in imdb_ids:
+        validate_imdb_id(imdb_id)
+
     results: Dict[str, Optional[str]] = {}
     semaphore = asyncio.Semaphore(max_concurrent)
 
