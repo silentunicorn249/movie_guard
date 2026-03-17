@@ -1,5 +1,6 @@
 import os
 import ipaddress
+import tempfile
 import zipfile
 import re
 import asyncio
@@ -12,7 +13,7 @@ from playwright.async_api import async_playwright, Browser, BrowserContext
 from ..models import validate_imdb_id
 
 DEFAULT_LANGUAGE = "English"
-SUBTITLE_DIR = "./subtitles"
+SUBTITLE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "subtitles")
 MAX_CONCURRENT_DOWNLOADS = 3
 
 # Allowed domains for subtitle downloads — prevents SSRF via compromised page content
@@ -252,7 +253,8 @@ class YIFYSource(SubtitleSource):
             
             download = await download_info.value
             os.makedirs(SUBTITLE_DIR, exist_ok=True)
-            temp_zip_path = os.path.join(SUBTITLE_DIR, f"temp_{imdb_id}_yify.zip")
+            fd, temp_zip_path = tempfile.mkstemp(suffix=".zip", prefix="sub_yify_", dir=SUBTITLE_DIR)
+            os.close(fd)
             await download.save_as(temp_zip_path)
 
             # Validate download size
@@ -319,7 +321,8 @@ class SubdlSource(SubtitleSource):
                 
             download = await download_info.value
             os.makedirs(SUBTITLE_DIR, exist_ok=True)
-            temp_zip_path = os.path.join(SUBTITLE_DIR, f"temp_{imdb_id}_subdl.zip")
+            fd, temp_zip_path = tempfile.mkstemp(suffix=".zip", prefix="sub_subdl_", dir=SUBTITLE_DIR)
+            os.close(fd)
             await download.save_as(temp_zip_path)
 
             # Validate download size
@@ -400,7 +403,8 @@ class OpenSubtitlesSource(SubtitleSource):
                 download = await download_info.value
                 
             os.makedirs(SUBTITLE_DIR, exist_ok=True)
-            temp_zip_path = os.path.join(SUBTITLE_DIR, f"temp_{imdb_id}_opensubtitles.zip")
+            fd, temp_zip_path = tempfile.mkstemp(suffix=".zip", prefix="sub_opensub_", dir=SUBTITLE_DIR)
+            os.close(fd)
             await download.save_as(temp_zip_path)
 
             # Validate download size
