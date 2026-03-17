@@ -82,25 +82,70 @@ class SubtitleSource:
         raise NotImplementedError()
 
 
+# Safety limits for zip extraction
+MAX_SUBTITLE_FILE_SIZE = 5 * 1024 * 1024   # 5MB — no legit .srt exceeds this
+MAX_ZIP_ENTRIES = 100                        # legit subtitle zips have 1-5 files
+MAX_DOWNLOAD_SIZE = 20 * 1024 * 1024         # 20MB — max zip download size
+
+
+def _safe_copy_with_limit(source, target, max_bytes: int = MAX_SUBTITLE_FILE_SIZE) -> int:
+    """Copy from source to target with a size limit. Raises ValueError if exceeded."""
+    bytes_written = 0
+    while chunk := source.read(8192):
+        bytes_written += len(chunk)
+        if bytes_written > max_bytes:
+            raise ValueError(
+                f"Extracted file exceeds {max_bytes} bytes ({bytes_written}+) — "
+                f"aborting to prevent disk exhaustion"
+            )
+        target.write(chunk)
+    return bytes_written
+
+
 def extract_and_rename(zip_path: str, imdb_id: str) -> str:
     folder_path = os.path.join(SUBTITLE_DIR, imdb_id)
     os.makedirs(folder_path, exist_ok=True)
     output_path = os.path.join(folder_path, f"{imdb_id}.srt")
 
     if zip_path.endswith('.srt'):
+        # Validate raw .srt file size before moving
+        file_size = os.path.getsize(zip_path)
+        if file_size > MAX_SUBTITLE_FILE_SIZE:
+            os.remove(zip_path)
+            raise ValueError(f"SRT file too large: {file_size} bytes (max {MAX_SUBTITLE_FILE_SIZE})")
         shutil.move(zip_path, output_path)
         print(f"   💾 Saved to: {output_path}")
         return output_path
 
+    # Validate the zip file before extraction
+    if not zipfile.is_zipfile(zip_path):
+        os.remove(zip_path)
+        raise ValueError(f"Downloaded file is not a valid ZIP: {zip_path}")
+
     with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-        for file_info in zip_ref.infolist():
+        entries = zip_ref.infolist()
+
+        # Guard against zip entry count bomb (millions of tiny entries = memory exhaustion)
+        if len(entries) > MAX_ZIP_ENTRIES:
+            os.remove(zip_path)
+            raise ValueError(
+                f"Suspicious zip: {len(entries)} entries (max {MAX_ZIP_ENTRIES})"
+            )
+
+        for file_info in entries:
+            # Skip symlink entries — prevents symlink attacks
+            if file_info.is_symlink():
+                print(f"   ⚠️  Skipping symlink entry: {file_info.filename}")
+                continue
+
             if file_info.filename.endswith('.srt'):
                 with zip_ref.open(file_info) as source, open(output_path, "wb") as target:
-                    shutil.copyfileobj(source, target)
-                print(f"   💾 Extracted: {file_info.filename} → {output_path}")
+                    bytes_written = _safe_copy_with_limit(source, target)
+                print(f"   💾 Extracted: {file_info.filename} → {output_path} ({bytes_written} bytes)")
                 os.remove(zip_path)
                 return output_path
 
+    os.remove(zip_path)
     raise Exception("No .srt file found in ZIP")
 
 
@@ -208,9 +253,14 @@ class YIFYSource(SubtitleSource):
             os.makedirs(SUBTITLE_DIR, exist_ok=True)
             temp_zip_path = os.path.join(SUBTITLE_DIR, f"temp_{imdb_id}_yify.zip")
             await download.save_as(temp_zip_path)
-            
+
+            # Validate download size
+            if os.path.getsize(temp_zip_path) > MAX_DOWNLOAD_SIZE:
+                os.remove(temp_zip_path)
+                raise ValueError(f"Download too large (max {MAX_DOWNLOAD_SIZE} bytes)")
+
             return extract_and_rename(temp_zip_path, imdb_id)
-            
+
         except Exception as e:
             print(f"❌ {self.name} failed: {str(e)}")
             return None
@@ -271,8 +321,13 @@ class SubdlSource(SubtitleSource):
             temp_zip_path = os.path.join(SUBTITLE_DIR, f"temp_{imdb_id}_subdl.zip")
             await download.save_as(temp_zip_path)
 
+            # Validate download size
+            if os.path.getsize(temp_zip_path) > MAX_DOWNLOAD_SIZE:
+                os.remove(temp_zip_path)
+                raise ValueError(f"Download too large (max {MAX_DOWNLOAD_SIZE} bytes)")
+
             return extract_and_rename(temp_zip_path, imdb_id)
-            
+
         except Exception as e:
             print(f"❌ {self.name} failed: {str(e)}")
             return None
@@ -346,9 +401,14 @@ class OpenSubtitlesSource(SubtitleSource):
             os.makedirs(SUBTITLE_DIR, exist_ok=True)
             temp_zip_path = os.path.join(SUBTITLE_DIR, f"temp_{imdb_id}_opensubtitles.zip")
             await download.save_as(temp_zip_path)
-            
+
+            # Validate download size
+            if os.path.getsize(temp_zip_path) > MAX_DOWNLOAD_SIZE:
+                os.remove(temp_zip_path)
+                raise ValueError(f"Download too large (max {MAX_DOWNLOAD_SIZE} bytes)")
+
             return extract_and_rename(temp_zip_path, imdb_id)
-            
+
         except Exception as e:
             print(f"❌ {self.name} failed: {str(e)}")
             return None
