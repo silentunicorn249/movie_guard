@@ -231,7 +231,7 @@ class YIFYSource(SubtitleSource):
                 button = soup.select_one('button[onclick*="download"], a[onclick*="download"]')
                 if button:
                     onclick = button.get("onclick", "")
-                    match = re.search(r"""['"]([ ^'"]*download[^'"]*)['"]""", onclick)
+                    match = re.search(r"""['"]([^'"]*download[^'"]*)['"]""", onclick)
                     if match:
                         zip_download_link = match.group(1)
             
