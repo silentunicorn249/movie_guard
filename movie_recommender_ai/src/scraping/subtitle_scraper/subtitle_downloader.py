@@ -1,8 +1,11 @@
 import os
+import ipaddress
 import zipfile
 import re
 import asyncio
 from typing import Optional, Dict, Any, Callable, Awaitable, List
+from urllib.parse import urlparse
+import socket
 import shutil
 from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright, Browser, BrowserContext
@@ -10,6 +13,63 @@ from playwright.async_api import async_playwright, Browser, BrowserContext
 DEFAULT_LANGUAGE = "English"
 SUBTITLE_DIR = "./subtitles"
 MAX_CONCURRENT_DOWNLOADS = 3
+
+# Allowed domains for subtitle downloads — prevents SSRF via compromised page content
+ALLOWED_DOWNLOAD_DOMAINS = {
+    "yifysubtitles.org",
+    "www.yifysubtitles.org",
+    "subdl.com",
+    "www.subdl.com",
+    "dl.subdl.com",
+    "opensubtitles.org",
+    "www.opensubtitles.org",
+    "dl.opensubtitles.org",
+}
+
+
+def validate_download_url(url: str, expected_domain: str) -> bool:
+    """
+    Validate that a download URL is safe to follow.
+
+    Checks:
+    - HTTPS only (blocks http://, file://, data://, etc.)
+    - Domain must be in the ALLOWED_DOWNLOAD_DOMAINS whitelist
+    - Resolved IP must not be a private/internal address (SSRF protection)
+    """
+    try:
+        parsed = urlparse(url)
+
+        # Enforce HTTPS only
+        if parsed.scheme != "https":
+            print(f"   ⚠️  Blocked non-HTTPS URL: {url}")
+            return False
+
+        hostname = parsed.hostname
+        if not hostname:
+            print(f"   ⚠️  Blocked URL with no hostname: {url}")
+            return False
+
+        # Domain whitelist check
+        if not any(hostname == domain or hostname.endswith(f".{domain}") for domain in ALLOWED_DOWNLOAD_DOMAINS):
+            print(f"   ⚠️  Blocked URL with untrusted domain: {hostname}")
+            return False
+
+        # Resolve hostname and block private/internal IPs (SSRF protection)
+        try:
+            resolved_ip = socket.gethostbyname(hostname)
+            ip_obj = ipaddress.ip_address(resolved_ip)
+            if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+                print(f"   ⚠️  Blocked URL resolving to private IP: {hostname} → {resolved_ip}")
+                return False
+        except socket.gaierror:
+            print(f"   ⚠️  Blocked URL with unresolvable hostname: {hostname}")
+            return False
+
+        return True
+
+    except Exception as e:
+        print(f"   ⚠️  URL validation error: {e}")
+        return False
 
 # Type alias for progress callbacks: (imdb_id, message) -> None
 ProgressCallback = Callable[[str, str], Awaitable[None]]
@@ -109,6 +169,9 @@ class YIFYSource(SubtitleSource):
             if not subtitle_page_url.startswith("http"):
                 subtitle_page_url = f"https://yifysubtitles.org{subtitle_page_url}"
 
+            if not validate_download_url(subtitle_page_url, "yifysubtitles.org"):
+                raise Exception(f"Blocked unsafe subtitle page URL: {subtitle_page_url}")
+
             print(f"   Fetching download page: {subtitle_page_url}")
             await page.goto(subtitle_page_url, wait_until="domcontentloaded")
             content = await page.content()
@@ -131,6 +194,9 @@ class YIFYSource(SubtitleSource):
             zip_url = zip_download_link
             if not zip_url.startswith("http"):
                 zip_url = f"https://yifysubtitles.org{zip_url}"
+
+            if not validate_download_url(zip_url, "yifysubtitles.org"):
+                raise Exception(f"Blocked unsafe download URL: {zip_url}")
 
             print(f"   Downloading zip from: {zip_url}")
             
@@ -192,6 +258,9 @@ class SubdlSource(SubtitleSource):
             if not download_url.startswith("http"):
                 download_url = f"https://subdl.com{download_url}"
 
+            if not validate_download_url(download_url, "subdl.com"):
+                raise Exception(f"Blocked unsafe download URL: {download_url}")
+
             print(f"   Downloading from: {download_url}")
             
             async with page.expect_download() as download_info:
@@ -247,8 +316,12 @@ class OpenSubtitlesSource(SubtitleSource):
                 raise Exception("No subtitles found on OpenSubtitles.org")
 
             subtitle_page_url = f"https://www.opensubtitles.org/en/subtitleserve/sub/{best_subtitle_id}"
+
+            if not validate_download_url(subtitle_page_url, "opensubtitles.org"):
+                raise Exception(f"Blocked unsafe download URL: {subtitle_page_url}")
+
             print(f"   Fetching subtitle page: {subtitle_page_url}")
-            
+
             await page.goto(subtitle_page_url, wait_until="domcontentloaded")
             
             print(f"   Downloading from: {subtitle_page_url}")
