@@ -284,10 +284,15 @@ class OpenSubtitlesSource(SubtitleSource):
 
 
 async def _create_browser(playwright) -> Browser:
-    """Launch a Chromium browser with stealth settings."""
+    """Launch a Chromium browser with stealth settings and sandbox enabled."""
     return await playwright.chromium.launch(
         headless=True,
-        args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled']
+        args=[
+            '--disable-blink-features=AutomationControlled',
+            '--disable-dev-shm-usage',
+            '--disable-background-networking',
+            '--disable-extensions',
+        ]
     )
 
 

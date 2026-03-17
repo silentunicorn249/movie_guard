@@ -20,7 +20,12 @@ class DoesTheDogDieScraper(BaseScraper):
             async with async_playwright() as p:
                 browser = await p.chromium.launch(
                     headless=True,
-                    args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-blink-features=AutomationControlled']
+                    args=[
+                        '--disable-blink-features=AutomationControlled',
+                        '--disable-dev-shm-usage',
+                        '--disable-background-networking',
+                        '--disable-extensions',
+                    ]
                 )
                 
                 context = await browser.new_context(
