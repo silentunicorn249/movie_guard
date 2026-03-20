@@ -1,0 +1,194 @@
+Groq API Rate limits: https://console.groq.com/settings/limits
+
+Chat Completions
+Model	Requests per Minute	Requests per Day	Tokens per Minute	Tokens per Day	Actions
+allam-2-7b	30	7K	6K	500K	
+groq/compound	30	250	70K	No limit	
+groq/compound-mini	30	250	70K	No limit	
+llama-3.1-8b-instant	30	14.4K	6K	500K	
+llama-3.3-70b-versatile	30	1K	12K	100K	
+meta-llama/llama-4-scout-17b-16e-instruct	30	1K	30K	500K	
+meta-llama/llama-prompt-guard-2-22m	30	14.4K	15K	500K	
+meta-llama/llama-prompt-guard-2-86m	30	14.4K	15K	500K	
+moonshotai/kimi-k2-instruct	60	1K	10K	300K	
+moonshotai/kimi-k2-instruct-0905	60	1K	10K	300K	
+openai/gpt-oss-120b	30	1K	8K	200K	
+openai/gpt-oss-20b	30	1K	8K	200K	
+openai/gpt-oss-safeguard-20b	30	1K	8K	200K	
+qwen/qwen3-32b	60	1K	6K	500K
+
+
+
+Google AI Rate limits: aistudio.google.com
+Model
+Category
+RPM
+TPM
+RPD
+Charts
+Gemini 2.5 Flash
+Text-out models	
+0 / 5
+0 / 250K
+0 / 20
+Gemini 2.5 Pro
+Text-out models	
+0 / 0
+0 / 0
+0 / 0
+Gemini 2 Flash
+Text-out models	
+0 / 0
+0 / 0
+0 / 0
+Gemini 2 Flash Exp
+Text-out models	
+0 / 0
+0 / 0
+0 / 0
+Gemini 2 Flash Lite
+Text-out models	
+0 / 0
+0 / 0
+0 / 0
+Gemini 2.5 Flash TTS
+Multi-modal generative models	
+0 / 3
+0 / 10K
+0 / 10
+Gemini 2.5 Pro TTS
+Multi-modal generative models	
+0 / 0
+0 / 0
+0 / 0
+Gemma 3 1B
+Other models	
+0 / 30
+0 / 15K
+0 / 14.4K
+Gemma 3 4B
+Other models	
+0 / 30
+0 / 15K
+0 / 14.4K
+Gemma 3 12B
+Other models	
+0 / 30
+0 / 15K
+0 / 14.4K
+Gemma 3 27B
+Other models	
+0 / 30
+0 / 15K
+0 / 14.4K
+Imagen 4 Generate
+Multi-modal generative models	-	-	
+0 / 25
+Imagen 4 Ultra Generate
+Multi-modal generative models	-	-	
+0 / 25
+Imagen 4 Fast Generate
+Multi-modal generative models	-	-	
+0 / 25
+Gemma 3 2B
+Other models	
+0 / 30
+0 / 15K
+0 / 14.4K
+Gemini Embedding 1
+Other models	
+0 / 100
+0 / 30K
+0 / 1K
+Gemini 3 Flash
+Text-out models	
+0 / 5
+0 / 250K
+0 / 20
+Gemini 2.5 Flash Lite
+Text-out models	
+0 / 10
+0 / 250K
+0 / 20
+Gemini 3.1 Pro
+Text-out models	
+0 / 0
+0 / 0
+0 / 0
+Nano Banana (Gemini 2.5 Flash Preview Image)
+Multi-modal generative models	
+0 / 0
+0 / 0
+0 / 0
+Gemini 3.1 Flash Lite
+Text-out models	
+0 / 15
+0 / 250K
+0 / 500
+Nano Banana Pro (Gemini 3 Pro Image)
+Multi-modal generative models	
+0 / 0
+0 / 0
+0 / 0
+Nano Banana 2 (Gemini 3.1 Flash Image)
+Multi-modal generative models	
+0 / 0
+0 / 0
+0 / 0
+Veo 3 Generate
+info
+Multi-modal generative models	
+0 / 0
+-	
+0 / 0
+Veo 3 Fast Generate
+info
+Multi-modal generative models	
+0 / 0
+-	
+0 / 0
+Gemini Robotics ER 1.5 Preview
+Other models	
+0 / 10
+0 / 250K
+0 / 20
+Computer Use Preview
+Other models	
+0 / 0
+0 / 0
+0 / 0
+Gemini Embedding 2
+Other models	
+0 / 100
+0 / 30K
+0 / 1K
+Deep Research Pro Preview
+Agents	
+0 / 0
+0 / 0
+0 / 0
+Gemini 2.5 Flash Native Audio Dialog
+
+
+
+Open router limits: https://openrouter.ai/collections/free-models
+
+Free usage limits: If you’re using a free model variant (with an ID ending in :free), you can make up to 20 requests per minute. The following per-day limits apply:
+If you have purchased less than 10 credits, you’re limited to 50 :free model requests per day. (the current situation because i do not have any credits)
+
+StepFun: Step 3.5 Flash (free) — 1.43T tokens. Programming (#49). Step 3.5 Flash is StepFun's most capable open-source foundation model. Built on a sparse Mixture of Experts (MoE) architecture, it selectively activates only 11B of its 196B parameters per token. It is a reasoning model that is incredibly speed efficient even at long contexts. 256K context, $0/M input tokens, $0/M output tokens.
+Hunter Alpha — 1.03T tokens. Academia (#3), Finance (#11), Health (#16), Legal (#2), Marketing (#4), +7 categories. Hunter Alpha is a 1 Trillion parameter + 1M token context frontier intelligence model built for agentic use. It excels at long-horizon planning, complex reasoning, and sustained multi-step task execution. Note: All prompts and completions are logged by the provider. 1.05M context, $0/M input tokens, $0/M output tokens.
+Arcee AI: Trinity Large Preview (free) — 451B tokens. Academia (#26), Finance (#18), Health (#50), Legal (#12), Marketing (#39), +7 categories. Trinity-Large-Preview is a frontier-scale open-weight language model, built as a 400B-parameter sparse MoE with 13B active parameters per token using 4-of-256 expert routing. Excels in creative writing, storytelling, role-play, chat scenarios, and real-time voice assistance. Supports up to 512k tokens natively, Preview API served at 128k with 8-bit quantization. 131K context, $0/M input tokens, $0/M output tokens.
+NVIDIA: Nemotron 3 Super (free) — 349B tokens. Academia (#43), Programming (#16). 120B-parameter open hybrid MoE model, activating 12B parameters. Hybrid Mamba-Transformer MoE architecture with multi-token prediction (MTP). 1M token context window. Latent MoE enables calling 4 experts for the cost of one. NVIDIA Open License. 262K context, $0/M input tokens, $0/M output tokens.
+Healer Alpha — 333B tokens. Academia (#8), Finance (#26), Legal (#9), Programming (#19), Roleplay (#31), +4 categories. Frontier omni-modal model with vision, hearing, reasoning, and action capabilities. Note: All prompts and completions are logged by the provider. 262K context, $0/M input tokens, $0/M output tokens.
+Z.ai: GLM 4.5 Air (free) — 50.2B tokens. Programming (#38), Roleplay (#20). Lightweight variant of GLM-4.5, MoE architecture with compact parameter size. Supports hybrid inference modes: "thinking mode" for reasoning/tool use and "non-thinking mode" for real-time interaction. 131K context, $0/M input tokens, $0/M output tokens.
+NVIDIA: Nemotron 3 Nano 30B A3B (free) — 35.2B tokens. Programming (#43), Technology (#48). Small language MoE model with highest compute efficiency. Open-weights, datasets and recipes. 256K context, $0/M input tokens, $0/M output tokens.
+Arcee AI: Trinity Mini (free) — 12.1B tokens. 26B-parameter (3B active) sparse MoE with 128 experts, 8 active per token. Reasoning over long contexts (131k) with function calling and multi-step agent workflows. 131K context, $0/M input tokens, $0/M output tokens.
+NVIDIA: Nemotron Nano 12B 2 VL (free) — 9.22B tokens. 12B-parameter open multimodal reasoning model for video understanding and document intelligence. Hybrid Transformer-Mamba architecture. Supports text and multi-image document inputs. NVIDIA open license. 128K context, $0/M input tokens, $0/M output tokens.
+NVIDIA: Nemotron Nano 9B V2 (free) — 5.85B tokens. 9B LLM trained from scratch by NVIDIA, unified model for reasoning and non-reasoning tasks. Reasoning controllable via system prompt. 128K context, $0/M input tokens, $0/M output tokens.
+Qwen: Qwen3 Coder 480B A35B (free) — 1.56B tokens. MoE code generation model, 480B total parameters, 35B active per forward pass (8 of 160 experts). Optimized for agentic coding tasks. 262K context, $0/M input tokens, $0/M output tokens.
+Qwen: Qwen3 Next 80B A3B Instruct (free) — 1.23B tokens. Instruction-tuned chat model, optimized for fast responses without thinking traces. Targets reasoning, code generation, knowledge QA, and multilingual use. 262K context, $0/M input tokens, $0/M output tokens.
+Meta: Llama 3.3 70B Instruct (free) — 1.13B tokens. 70B pretrained and instruction-tuned generative model (text in/text out). Optimized for multilingual dialogue. Supports English, German, French, Italian, Portuguese, Hindi, Spanish, and Thai. 128K context, $0/M input tokens, $0/M output tokens.
+OpenAI: gpt-oss-120b (free) — 717M tokens. 117B-parameter MoE, activates 5.1B parameters per forward pass. Optimized for single H100 GPU with native MXFP4 quantization. Configurable reasoning depth, full chain-of-thought, native tool use. 131K context, $0/M input tokens, $0/M output tokens.
+Mistral: Mistral Small 3.1 24B (free) — 447M tokens. 24B parameters with multimodal capabilities. Text-based reasoning and vision tasks. 128k token context window. Updated version is Mistral Small 3.2. 128K context, $0/M input tokens, $0/M output tokens.
+LiquidAI: LFM2.5-1.2B-Thinking (free) — 445M tokens. 1.2B lightweight reasoning-focused model for agentic tasks, data extraction, and RAG. Supports up to 32K context. 33K context, $0/M input tokens, $0/M output tokens.
