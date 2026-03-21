@@ -162,6 +162,11 @@ async def run_pipeline(request: PipelineRequest) -> PipelineResult:
     if not clients:
         return PipelineResult(timestamps=[], errors=errors + ["No LLM API keys configured"])
 
+    # Set movie context on all clients for cache folder naming
+    for client in clients.values():
+        client.current_movie_title = request.movie_title
+        client.current_movie_imdb_id = request.imdb_id
+
     router = ProviderRouter(clients, rate_limiter)
 
     # Step 5 — Phase 1: Scene Location

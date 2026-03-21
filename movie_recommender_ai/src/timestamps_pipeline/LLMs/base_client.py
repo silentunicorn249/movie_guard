@@ -25,6 +25,8 @@ class BaseLLMClient(ABC):
         self.provider_name = provider_name
         self.cache_enabled = cache_enabled if cache_enabled is not None else LLM_CACHE_ENABLED
         self.current_phase: str = ""
+        self.current_movie_title: str = ""
+        self.current_movie_imdb_id: str = ""
         self.logger = logging.getLogger(f"llm.{provider_name}")
 
     @abstractmethod
@@ -56,7 +58,10 @@ class BaseLLMClient(ABC):
         """Send a prompt with optional caching."""
         if self.cache_enabled:
             cached = get_cached_llm_response(
-                self.provider_name, model, system_prompt, prompt
+                self.provider_name, model, system_prompt, prompt,
+                movie_title=self.current_movie_title,
+                imdb_id=self.current_movie_imdb_id,
+                phase=self.current_phase,
             )
             if cached:
                 self.logger.info(f"[CACHE HIT] {self.provider_name}:{model}")
@@ -70,6 +75,8 @@ class BaseLLMClient(ABC):
             set_cached_llm_response(
                 self.provider_name, model, system_prompt, prompt,
                 response.model_dump(), phase=self.current_phase,
+                movie_title=self.current_movie_title,
+                imdb_id=self.current_movie_imdb_id,
             )
 
         return response

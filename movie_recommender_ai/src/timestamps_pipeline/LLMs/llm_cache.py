@@ -1,9 +1,23 @@
 import json
 import os
+import re
+import shutil
 import hashlib
 from datetime import datetime, timezone
 from typing import Optional
 from ..config import LLM_CACHE_DIR
+
+
+def _movie_folder_name(movie_title: str = "", imdb_id: str = "") -> str:
+    """Create a filesystem-safe folder name from movie identifiers."""
+    slug = re.sub(r"[^a-z0-9]+", "-", (movie_title or "").lower().strip()).strip("-")
+    if slug and imdb_id:
+        return f"{slug}_{imdb_id}"
+    if slug:
+        return slug
+    if imdb_id:
+        return imdb_id
+    return "unknown"
 
 
 def _make_cache_key(provider: str, model: str, system_prompt: str, prompt: str) -> str:
@@ -11,8 +25,20 @@ def _make_cache_key(provider: str, model: str, system_prompt: str, prompt: str) 
     return hashlib.md5(key_input.encode("utf-8")).hexdigest()
 
 
+def _build_cache_path(key: str, movie_title: str, imdb_id: str, phase: str) -> str:
+    """Build the nested cache path: LLM_CACHE_DIR/{movie_folder}/{phase}/{key}.json"""
+    folder = _movie_folder_name(movie_title, imdb_id)
+    return os.path.join(LLM_CACHE_DIR, folder, phase or "unknown", f"{key}.json")
+
+
 def get_cached_llm_response(
-    provider: str, model: str, system_prompt: str, prompt: str
+    provider: str,
+    model: str,
+    system_prompt: str,
+    prompt: str,
+    movie_title: str = "",
+    imdb_id: str = "",
+    phase: str = "",
 ) -> Optional[dict]:
     """Retrieve a cached LLM response if it exists.
 
@@ -21,7 +47,7 @@ def get_cached_llm_response(
     or None on cache miss.
     """
     key = _make_cache_key(provider, model, system_prompt, prompt)
-    cache_path = os.path.join(LLM_CACHE_DIR, f"{key}.json")
+    cache_path = _build_cache_path(key, movie_title, imdb_id, phase)
 
     if not os.path.exists(cache_path):
         return None
@@ -29,7 +55,7 @@ def get_cached_llm_response(
     try:
         with open(cache_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data.get("response")
+        return data.get("actual_response")
     except Exception:
         return None
 
@@ -41,12 +67,14 @@ def set_cached_llm_response(
     prompt: str,
     response: dict,
     phase: str = "",
+    movie_title: str = "",
+    imdb_id: str = "",
 ) -> None:
     """Cache an LLM response with metadata for debugging."""
     try:
-        os.makedirs(LLM_CACHE_DIR, exist_ok=True)
         key = _make_cache_key(provider, model, system_prompt, prompt)
-        cache_path = os.path.join(LLM_CACHE_DIR, f"{key}.json")
+        cache_path = _build_cache_path(key, movie_title, imdb_id, phase)
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
 
         data = {
             "cache_key": key,
@@ -67,23 +95,25 @@ def set_cached_llm_response(
 
 
 def clear_phase_cache(phase: str) -> int:
-    """Delete all cache entries tagged with a specific phase. Returns count deleted."""
+    """Delete all cache entries for a specific phase across all movies."""
     deleted = 0
     if not os.path.isdir(LLM_CACHE_DIR):
         return 0
 
-    for filename in os.listdir(LLM_CACHE_DIR):
-        filepath = os.path.join(LLM_CACHE_DIR, filename)
-        if not (os.path.isfile(filepath) and filename.endswith(".json")):
+    for movie_folder in os.listdir(LLM_CACHE_DIR):
+        phase_dir = os.path.join(LLM_CACHE_DIR, movie_folder, phase)
+        if not os.path.isdir(phase_dir):
             continue
-        try:
-            with open(filepath, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if data.get("phase") == phase:
+        for filename in os.listdir(phase_dir):
+            filepath = os.path.join(phase_dir, filename)
+            if os.path.isfile(filepath) and filename.endswith(".json"):
                 os.remove(filepath)
                 deleted += 1
-        except Exception:
-            continue
+        # Remove the now-empty phase directory
+        try:
+            os.rmdir(phase_dir)
+        except OSError:
+            pass
     return deleted
 
 
@@ -93,9 +123,17 @@ def clear_all_llm_cache() -> int:
     if not os.path.isdir(LLM_CACHE_DIR):
         return 0
 
-    for filename in os.listdir(LLM_CACHE_DIR):
-        filepath = os.path.join(LLM_CACHE_DIR, filename)
-        if os.path.isfile(filepath) and filename.endswith(".json"):
-            os.remove(filepath)
-            deleted += 1
+    for root, dirs, files in os.walk(LLM_CACHE_DIR):
+        for filename in files:
+            if filename.endswith(".json"):
+                os.remove(os.path.join(root, filename))
+                deleted += 1
+
+    # Clean up empty directories
+    for root, dirs, files in os.walk(LLM_CACHE_DIR, topdown=False):
+        for d in dirs:
+            try:
+                os.rmdir(os.path.join(root, d))
+            except OSError:
+                pass
     return deleted

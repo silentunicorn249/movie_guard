@@ -92,6 +92,12 @@ async def test_pipeline(request: TestPipelineRequest):
         clients = _build_clients()
         if not clients:
             raise HTTPException(status_code=500, detail="No LLM API keys configured")
+
+        # Set movie context on all clients for cache folder naming
+        for client in clients.values():
+            client.current_movie_title = request.movie_title
+            client.current_movie_imdb_id = request.imdb_id
+
         router = ProviderRouter(clients, rate_limiter)
 
         # Phase 1: Scene Location
@@ -166,9 +172,16 @@ async def delete_scraper_cache():
     """Clear all scraper cache (forces re-scraping on next run)."""
     deleted = 0
     if os.path.isdir(SCRAPER_CACHE_DIR):
-        for fname in os.listdir(SCRAPER_CACHE_DIR):
-            fpath = os.path.join(SCRAPER_CACHE_DIR, fname)
-            if os.path.isfile(fpath) and fname.endswith(".json"):
-                os.remove(fpath)
-                deleted += 1
+        for root, dirs, files in os.walk(SCRAPER_CACHE_DIR):
+            for fname in files:
+                if fname.endswith(".json"):
+                    os.remove(os.path.join(root, fname))
+                    deleted += 1
+        # Clean up empty directories
+        for root, dirs, files in os.walk(SCRAPER_CACHE_DIR, topdown=False):
+            for d in dirs:
+                try:
+                    os.rmdir(os.path.join(root, d))
+                except OSError:
+                    pass
     return {"deleted": deleted}
