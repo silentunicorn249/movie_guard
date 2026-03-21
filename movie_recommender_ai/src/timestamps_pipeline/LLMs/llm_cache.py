@@ -55,7 +55,8 @@ def set_cached_llm_response(
             "phase": phase,
             "system_prompt_preview": system_prompt[:200],
             "user_prompt_preview": prompt[:200],
-            "response": response,
+            "actual_response": response,
+            "json_response": json.dumps(response, indent=2) if isinstance(response, dict) else str(response),
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 

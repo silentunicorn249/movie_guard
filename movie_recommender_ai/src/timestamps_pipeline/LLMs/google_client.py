@@ -2,13 +2,13 @@ from google import genai
 from .base_client import BaseLLMClient, LLMResponse
 from ..config import GOOGLE_API_KEY
 
-DEFAULT_MODEL = "gemini-3.1-flash-lite"
+DEFAULT_MODEL = "gemini-2.5-flash-lite"
 
 AVAILABLE_MODELS = [
-    "gemini-3.1-flash-lite",
-    "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-3-flash",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash-lite",
+    "gemini-2.0-flash",
 ]
 
 

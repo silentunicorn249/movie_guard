@@ -37,8 +37,9 @@ class BaseScraper(ABC):
         self.log(f"Cache miss for {identifier}, scraping...")
         scenes = await self._scrape(identifier)
 
-        # 3. Save to cache
-        set_cached_scenes(self.source_name, identifier, scenes)
+        # 3. Save to cache (skip empty results so failed scrapes get retried)
+        if scenes:
+            set_cached_scenes(self.source_name, identifier, scenes)
         
         return scenes
 

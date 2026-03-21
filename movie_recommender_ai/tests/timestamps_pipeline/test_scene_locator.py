@@ -44,7 +44,10 @@ def _make_mock_client(response_json: dict):
 @pytest.fixture
 def rate_limiter():
     rl = RateLimiter()
-    rl.register("groq", "test-model", RateLimitConfig(100, 1000, 100000, 1000000))
+    # Register provider/model pairs used in TASK_MODEL_CHAINS for BULK_LOCATION
+    rl.register("google", "gemini-2.5-flash-lite", RateLimitConfig(100, 1000, 100000, 1000000))
+    rl.register("groq", "meta-llama/llama-4-scout-17b-16e-instruct", RateLimitConfig(100, 1000, 100000, 1000000))
+    rl.register("groq", "llama-3.1-8b-instant", RateLimitConfig(100, 1000, 100000, 1000000))
     return rl
 
 
@@ -60,7 +63,7 @@ class TestSceneLocator:
         }
         client = _make_mock_client(response)
         router = MagicMock()
-        router.select = MagicMock(return_value=(client, "test-model"))
+        router.clients = {"google": client, "groq": client}
 
         chunks = _make_chunks(5)
         locations = await locate_scenes(sample_scenes, chunks, router, rate_limiter)
@@ -72,12 +75,14 @@ class TestSceneLocator:
     @pytest.mark.asyncio
     async def test_handles_empty_scenes(self, rate_limiter):
         router = MagicMock()
+        router.clients = {}
         result = await locate_scenes([], _make_chunks(3), router, rate_limiter)
         assert result == []
 
     @pytest.mark.asyncio
     async def test_handles_empty_chunks(self, sample_scenes, rate_limiter):
         router = MagicMock()
+        router.clients = {}
         result = await locate_scenes(sample_scenes, [], router, rate_limiter)
         assert result == []
 
@@ -95,7 +100,7 @@ class TestSceneLocator:
         }
         client = _make_mock_client(response)
         router = MagicMock()
-        router.select = MagicMock(return_value=(client, "test-model"))
+        router.clients = {"google": client, "groq": client}
 
         chunks = _make_chunks(2)
         locations = await locate_scenes(scenes, chunks, router, rate_limiter)
@@ -111,7 +116,7 @@ class TestSceneLocator:
         client.current_phase = ""
         client.generate = AsyncMock(side_effect=RuntimeError("API error"))
         router = MagicMock()
-        router.select = MagicMock(return_value=(client, "test-model"))
+        router.clients = {"google": client, "groq": client}
 
         chunks = _make_chunks(3)
         locations = await locate_scenes(sample_scenes, chunks, router, rate_limiter)

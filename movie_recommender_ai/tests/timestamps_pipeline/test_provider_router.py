@@ -29,7 +29,7 @@ class TestProviderRouter:
         router = ProviderRouter(mock_clients, rate_limiter)
         client, model = router.select(TaskType.BULK_LOCATION)
         assert client.provider_name == "google"
-        assert model == "gemini-3.1-flash-lite"
+        assert model == "gemini-2.5-flash-lite"
 
     def test_selects_groq_for_extraction(self, mock_clients, rate_limiter):
         router = ProviderRouter(mock_clients, rate_limiter)
@@ -39,7 +39,7 @@ class TestProviderRouter:
 
     def test_falls_back_when_first_exhausted(self, mock_clients, rate_limiter):
         from src.timestamps_pipeline.LLMs.rate_limiter import RateLimitConfig
-        rate_limiter.register("google", "gemini-3.1-flash-lite", RateLimitConfig(
+        rate_limiter.register("google", "gemini-2.5-flash-lite", RateLimitConfig(
             requests_per_minute=15, requests_per_day=0,  # exhausted
             tokens_per_minute=250000, tokens_per_day=0,
         ))
@@ -55,7 +55,7 @@ class TestProviderRouter:
             tokens_per_minute=0, tokens_per_day=0,
         )
         for provider, model in [
-            ("google", "gemini-3.1-flash-lite"),
+            ("google", "gemini-2.5-flash-lite"),
             ("groq", "meta-llama/llama-4-scout-17b-16e-instruct"),
             ("groq", "llama-3.1-8b-instant"),
             ("openrouter", "meta-llama/llama-3.3-70b-instruct:free"),

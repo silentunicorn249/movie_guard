@@ -34,10 +34,10 @@ def _build_rate_limiter() -> RateLimiter:
     rl.register("groq", "meta-llama/llama-4-scout-17b-16e-instruct", RateLimitConfig(30, 1000, 30000, 500000))
     rl.register("groq", "qwen/qwen3-32b", RateLimitConfig(60, 1000, 6000, 500000))
     # Google models
-    rl.register("google", "gemini-3.1-flash-lite", RateLimitConfig(15, 500, 250000, 0))
-    rl.register("google", "gemini-2.5-flash", RateLimitConfig(5, 20, 250000, 0))
     rl.register("google", "gemini-2.5-flash-lite", RateLimitConfig(10, 20, 250000, 0))
-    rl.register("google", "gemini-3-flash", RateLimitConfig(5, 20, 250000, 0))
+    rl.register("google", "gemini-2.5-flash", RateLimitConfig(5, 20, 250000, 0))
+    rl.register("google", "gemini-2.0-flash-lite", RateLimitConfig(15, 500, 250000, 0))
+    rl.register("google", "gemini-2.0-flash", RateLimitConfig(15, 500, 250000, 0))
     # OpenRouter models
     rl.register("openrouter", "meta-llama/llama-3.3-70b-instruct:free", RateLimitConfig(20, 50, 0, 0))
     rl.register("openrouter", "qwen/qwen3-coder-480b-a35b:free", RateLimitConfig(20, 50, 0, 0))

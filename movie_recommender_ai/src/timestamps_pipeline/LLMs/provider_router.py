@@ -13,7 +13,7 @@ class TaskType(str, Enum):
 # Ordered fallback chains: (provider, model)
 TASK_MODEL_CHAINS: dict[TaskType, list[Tuple[str, str]]] = {
     TaskType.BULK_LOCATION: [
-        ("google", "gemini-3.1-flash-lite"),
+        ("google", "gemini-2.5-flash-lite"),
         ("groq", "meta-llama/llama-4-scout-17b-16e-instruct"),
         ("groq", "llama-3.1-8b-instant"),
         ("openrouter", "meta-llama/llama-3.3-70b-instruct:free"),
@@ -27,7 +27,7 @@ TASK_MODEL_CHAINS: dict[TaskType, list[Tuple[str, str]]] = {
     TaskType.SPOILER_DETECTION: [
         ("groq", "llama-3.1-8b-instant"),
         ("groq", "qwen/qwen3-32b"),
-        ("google", "gemini-3.1-flash-lite"),
+        ("google", "gemini-2.5-flash-lite"),
     ],
 }
 

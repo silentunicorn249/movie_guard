@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from ..models import SubtitleChunk, SceneLocation, ExtractedTimestamp
 from ..LLMs.base_client import BaseLLMClient
 from ..LLMs.rate_limiter import RateLimiter
-from ..LLMs.provider_router import ProviderRouter, TaskType
+from ..LLMs.provider_router import ProviderRouter, TaskType, TASK_MODEL_CHAINS
 from ..config import SCENE_CONFIDENCE_THRESHOLD
 from ...scraping.models import Scene
 
@@ -104,6 +104,9 @@ async def extract_timestamps(
     chunk_map = {c.chunk_id: c for c in all_chunks}
     all_timestamps: List[ExtractedTimestamp] = []
 
+    # Track providers that fail so we skip them for subsequent scenes
+    failed_providers: set[str] = set()
+
     for scene, location in zip(scenes, locations):
         if location.confidence < SCENE_CONFIDENCE_THRESHOLD and not location.matched_chunk_ids:
             logger.info(
@@ -117,37 +120,55 @@ async def extract_timestamps(
             continue
 
         matched_chunks.sort(key=lambda c: c.start_seconds)
-
-        client, model = router.select(TaskType.PRECISE_EXTRACTION, estimated_tokens=3000)
-        client.current_phase = "timestamp_extraction"
-
         prompt = _build_extraction_prompt(scene, matched_chunks)
 
-        try:
-            await rate_limiter.acquire(client.provider_name, model, estimated_tokens=3000)
-            response = await client.generate(
-                prompt=prompt,
-                system_prompt=EXTRACTION_SYSTEM_PROMPT,
-                model=model,
-                temperature=0.1,
-                json_mode=True,
-            )
-            rate_limiter.record_usage(
-                client.provider_name, model,
-                response.input_tokens + response.output_tokens,
-            )
+        # Try providers in fallback order
+        chain = TASK_MODEL_CHAINS.get(TaskType.PRECISE_EXTRACTION, [])
+        scene_succeeded = False
 
-            data = json.loads(response.content)
-            for t_data in data.get("timestamps", []):
-                try:
-                    ts = ExtractedTimestamp(**t_data)
-                    all_timestamps.append(ts)
-                except Exception as e:
-                    logger.warning(f"Invalid timestamp data: {e}")
+        for provider, model in chain:
+            if provider in failed_providers:
+                continue
+            client = router.clients.get(provider)
+            if client is None:
+                continue
+            if not rate_limiter.has_daily_quota(provider, model, estimated_tokens=3000):
+                continue
 
-        except Exception as e:
-            logger.warning(f"Timestamp extraction failed for scene {location.scene_index}: {e}")
-            continue
+            client.current_phase = "timestamp_extraction"
+
+            try:
+                await rate_limiter.acquire(provider, model, estimated_tokens=3000)
+                response = await client.generate(
+                    prompt=prompt,
+                    system_prompt=EXTRACTION_SYSTEM_PROMPT,
+                    model=model,
+                    temperature=0.1,
+                    json_mode=True,
+                )
+                rate_limiter.record_usage(
+                    provider, model,
+                    response.input_tokens + response.output_tokens,
+                )
+
+                data = json.loads(response.content)
+                for t_data in data.get("timestamps", []):
+                    try:
+                        ts = ExtractedTimestamp(**t_data)
+                        all_timestamps.append(ts)
+                    except Exception as e:
+                        logger.warning(f"Invalid timestamp data: {e}")
+
+                scene_succeeded = True
+                break  # Success, move to next scene
+
+            except Exception as e:
+                logger.warning(f"Timestamp extraction failed with {provider}:{model} for scene {location.scene_index}: {e}")
+                failed_providers.add(provider)
+                continue
+
+        if not scene_succeeded:
+            logger.warning(f"All providers failed for scene {location.scene_index}")
 
     return all_timestamps
 
@@ -171,33 +192,45 @@ async def refine_spoilers(
         f"Descriptions:\n" + "\n".join(descriptions)
     )
 
-    try:
-        client, model = router.select(TaskType.SPOILER_DETECTION, estimated_tokens=1000)
+    # Try providers in fallback order
+    chain = TASK_MODEL_CHAINS.get(TaskType.SPOILER_DETECTION, [])
+
+    for provider, model in chain:
+        client = router.clients.get(provider)
+        if client is None:
+            continue
+        if not rate_limiter.has_daily_quota(provider, model, estimated_tokens=1000):
+            continue
+
         client.current_phase = "spoiler_detection"
 
-        await rate_limiter.acquire(client.provider_name, model, estimated_tokens=1000)
-        response = await client.generate(
-            prompt=prompt,
-            system_prompt=SPOILER_SYSTEM_PROMPT,
-            model=model,
-            temperature=0.1,
-            json_mode=True,
-        )
-        rate_limiter.record_usage(
-            client.provider_name, model,
-            response.input_tokens + response.output_tokens,
-        )
+        try:
+            await rate_limiter.acquire(provider, model, estimated_tokens=1000)
+            response = await client.generate(
+                prompt=prompt,
+                system_prompt=SPOILER_SYSTEM_PROMPT,
+                model=model,
+                temperature=0.1,
+                json_mode=True,
+            )
+            rate_limiter.record_usage(
+                provider, model,
+                response.input_tokens + response.output_tokens,
+            )
 
-        data = json.loads(response.content)
-        results = {r["index"]: r["spoiler"] for r in data.get("results", [])}
+            data = json.loads(response.content)
+            results = {r["index"]: r["spoiler"] for r in data.get("results", [])}
 
-        updated = []
-        for i, ts in enumerate(timestamps):
-            if i in results:
-                ts = ts.model_copy(update={"spoiler": results[i]})
-            updated.append(ts)
-        return updated
+            updated = []
+            for i, ts in enumerate(timestamps):
+                if i in results:
+                    ts = ts.model_copy(update={"spoiler": results[i]})
+                updated.append(ts)
+            return updated
 
-    except Exception as e:
-        logger.warning(f"Spoiler refinement failed: {e}")
-        return timestamps
+        except Exception as e:
+            logger.warning(f"Spoiler refinement failed with {provider}:{model}: {e}")
+            continue
+
+    logger.warning("All providers failed for spoiler refinement, returning originals")
+    return timestamps

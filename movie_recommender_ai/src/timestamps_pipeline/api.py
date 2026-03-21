@@ -1,11 +1,21 @@
 import logging
-from typing import Optional
+import os
+from typing import List, Optional
+from pydantic import BaseModel
 from fastapi import FastAPI, HTTPException
 
-from .models import PipelineRequest, BackendTimestamp
-from .pipeline import run_pipeline
+from .models import PipelineRequest, PipelineResult, BackendTimestamp
+from .pipeline import run_pipeline, _build_rate_limiter, _build_clients, _dedup_timestamps, _find_subtitle_file
+from .srt_parser import parse_srt_file, chunk_subtitles
+from .agents.scene_locator import locate_scenes
+from .agents.timestamp_extractor import extract_timestamps, refine_spoilers
 from .cache import clear_pipeline_cache
 from .LLMs.llm_cache import clear_phase_cache, clear_all_llm_cache
+from .LLMs.provider_router import ProviderRouter
+from .config import TIMESTAMP_CONFIDENCE_THRESHOLD
+from ..scraping.models import Scene, SceneType
+from ..scraping.cache import get_cached_result, set_cached_result, CACHE_DIR as SCRAPER_CACHE_DIR
+from ..scraping.models import ScraperResult
 
 logging.basicConfig(level=logging.INFO)
 
@@ -38,6 +48,90 @@ async def generate_timestamps(request: PipelineRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+class TestScene(BaseModel):
+    description: str
+    type: str  # "SEXUAL" or "GORY"
+    source: str = "manual"
+
+
+class TestPipelineRequest(BaseModel):
+    movie_title: str
+    imdb_id: str
+    scenes: List[TestScene]
+
+
+@app.post("/test-pipeline", response_model=list[BackendTimestamp])
+async def test_pipeline(request: TestPipelineRequest):
+    """Test the LLM pipeline with manually provided scenes.
+
+    Bypasses the scrapers entirely — useful for debugging the LLM
+    phases when scrapers return empty or when you want to test with
+    specific scene descriptions.
+    """
+    try:
+        scenes = [
+            Scene(
+                description=s.description,
+                type=SceneType(s.type),
+                source=s.source,
+            )
+            for s in request.scenes
+        ]
+
+        # Load and parse subtitles
+        srt_path = _find_subtitle_file(request.imdb_id)
+        entries = parse_srt_file(srt_path)
+        if not entries:
+            raise HTTPException(status_code=400, detail="Empty subtitle file")
+
+        chunks = chunk_subtitles(entries)
+        logging.info(f"Parsed {len(entries)} entries into {len(chunks)} chunks")
+
+        # Build LLM infra
+        rate_limiter = _build_rate_limiter()
+        clients = _build_clients()
+        if not clients:
+            raise HTTPException(status_code=500, detail="No LLM API keys configured")
+        router = ProviderRouter(clients, rate_limiter)
+
+        # Phase 1: Scene Location
+        logging.info(f"Phase 1: Locating {len(scenes)} scenes")
+        locations = await locate_scenes(scenes, chunks, router, rate_limiter)
+        matched = sum(1 for l in locations if l.matched_chunk_ids)
+        logging.info(f"Phase 1 done: {matched}/{len(scenes)} located")
+
+        # Phase 2: Timestamp Extraction
+        logging.info("Phase 2: Extracting timestamps")
+        timestamps = await extract_timestamps(scenes, locations, chunks, router, rate_limiter)
+        logging.info(f"Phase 2 done: {len(timestamps)} timestamps")
+
+        # Phase 3: Spoiler refinement
+        if timestamps:
+            timestamps = await refine_spoilers(timestamps, request.movie_title, router, rate_limiter)
+
+        # Post-process
+        timestamps = _dedup_timestamps(timestamps)
+        timestamps = [
+            t for t in timestamps
+            if t.confidence >= TIMESTAMP_CONFIDENCE_THRESHOLD and t.end >= t.start and t.start >= 0
+        ]
+        timestamps.sort(key=lambda t: t.start)
+
+        return [
+            BackendTimestamp(
+                start=t.start, end=t.end, category=t.category,
+                description=t.description, spoiler=t.spoiler,
+            )
+            for t in timestamps
+        ]
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logging.exception("Test pipeline failed")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok"}
@@ -64,4 +158,17 @@ async def delete_llm_phase_cache(phase: str):
 async def delete_pipeline_cache():
     """Clear all pipeline result cache."""
     deleted = clear_pipeline_cache()
+    return {"deleted": deleted}
+
+
+@app.delete("/cache/scrapers")
+async def delete_scraper_cache():
+    """Clear all scraper cache (forces re-scraping on next run)."""
+    deleted = 0
+    if os.path.isdir(SCRAPER_CACHE_DIR):
+        for fname in os.listdir(SCRAPER_CACHE_DIR):
+            fpath = os.path.join(SCRAPER_CACHE_DIR, fname)
+            if os.path.isfile(fpath) and fname.endswith(".json"):
+                os.remove(fpath)
+                deleted += 1
     return {"deleted": deleted}

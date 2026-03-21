@@ -1,6 +1,6 @@
 import json
 import pytest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from src.timestamps_pipeline.agents.timestamp_extractor import (
     extract_timestamps,
     refine_spoilers,
@@ -39,10 +39,26 @@ def _make_chunks() -> list[SubtitleChunk]:
     ]
 
 
+def _make_mock_client(response_json: dict):
+    client = AsyncMock()
+    client.provider_name = "groq"
+    client.current_phase = ""
+    client.generate = AsyncMock(return_value=LLMResponse(
+        content=json.dumps(response_json),
+        input_tokens=500, output_tokens=200, model="test-model", provider="groq",
+    ))
+    return client
+
+
 @pytest.fixture
 def rate_limiter():
     rl = RateLimiter()
-    rl.register("groq", "test-model", RateLimitConfig(100, 1000, 100000, 1000000))
+    # Register provider/model pairs used in TASK_MODEL_CHAINS
+    rl.register("groq", "llama-3.3-70b-versatile", RateLimitConfig(100, 1000, 100000, 1000000))
+    rl.register("groq", "llama-3.1-8b-instant", RateLimitConfig(100, 1000, 100000, 1000000))
+    rl.register("groq", "qwen/qwen3-32b", RateLimitConfig(100, 1000, 100000, 1000000))
+    rl.register("google", "gemini-2.5-flash", RateLimitConfig(100, 1000, 100000, 1000000))
+    rl.register("google", "gemini-2.5-flash-lite", RateLimitConfig(100, 1000, 100000, 1000000))
     return rl
 
 
@@ -60,15 +76,9 @@ class TestTimestampExtractor:
                 "spoiler": False, "confidence": 0.85,
             }]
         }
-        client = AsyncMock()
-        client.provider_name = "groq"
-        client.current_phase = ""
-        client.generate = AsyncMock(return_value=LLMResponse(
-            content=json.dumps(extraction_response),
-            input_tokens=500, output_tokens=200, model="test", provider="groq",
-        ))
+        client = _make_mock_client(extraction_response)
         router = MagicMock()
-        router.select = MagicMock(return_value=(client, "test-model"))
+        router.clients = {"groq": client}
 
         result = await extract_timestamps(scenes, locations, chunks, router, rate_limiter)
 
@@ -84,6 +94,7 @@ class TestTimestampExtractor:
         chunks = _make_chunks()
 
         router = MagicMock()
+        router.clients = {}
         result = await extract_timestamps(scenes, locations, chunks, router, rate_limiter)
         assert result == []
 
@@ -98,7 +109,7 @@ class TestTimestampExtractor:
         client.current_phase = ""
         client.generate = AsyncMock(side_effect=RuntimeError("API error"))
         router = MagicMock()
-        router.select = MagicMock(return_value=(client, "test-model"))
+        router.clients = {"groq": client}
 
         result = await extract_timestamps(scenes, locations, chunks, router, rate_limiter)
         assert result == []
@@ -106,6 +117,7 @@ class TestTimestampExtractor:
     @pytest.mark.asyncio
     async def test_handles_empty_input(self, rate_limiter):
         router = MagicMock()
+        router.clients = {}
         result = await extract_timestamps([], [], [], router, rate_limiter)
         assert result == []
 
@@ -130,15 +142,9 @@ class TestSpoilerRefinement:
                 {"index": 1, "spoiler": False},
             ]
         }
-        client = AsyncMock()
-        client.provider_name = "groq"
-        client.current_phase = ""
-        client.generate = AsyncMock(return_value=LLMResponse(
-            content=json.dumps(spoiler_response),
-            input_tokens=200, output_tokens=100, model="test", provider="groq",
-        ))
+        client = _make_mock_client(spoiler_response)
         router = MagicMock()
-        router.select = MagicMock(return_value=(client, "test-model"))
+        router.clients = {"groq": client}
 
         result = await refine_spoilers(timestamps, "Test Movie", router, rate_limiter)
 
@@ -158,7 +164,7 @@ class TestSpoilerRefinement:
         client.current_phase = ""
         client.generate = AsyncMock(side_effect=RuntimeError("fail"))
         router = MagicMock()
-        router.select = MagicMock(return_value=(client, "test-model"))
+        router.clients = {"groq": client}
 
         result = await refine_spoilers(timestamps, "Test Movie", router, rate_limiter)
         # Falls back to original timestamps

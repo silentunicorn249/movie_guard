@@ -40,7 +40,7 @@ class DoesTheDogDieScraper(BaseScraper):
                 
                 await page.goto("https://www.doesthedogdie.com/", wait_until="domcontentloaded")
                 
-                search_selector = 'input[type="search"], input[placeholder*="Search"]'
+                search_selector = '#search'
                 await page.wait_for_selector(search_selector, timeout=10000)
                 await page.fill(search_selector, movie_title)
                 
@@ -55,21 +55,32 @@ class DoesTheDogDieScraper(BaseScraper):
                     await page.wait_for_load_state("domcontentloaded")
                     await asyncio.sleep(2)
                     
-                    # Extract categories
-                    elements = await page.query_selector_all('[class*="category"], [class*="trigger"], .topic')
-                    for el in elements:
-                        text = await el.inner_text()
-                        if not text or len(text.strip()) < 10:
+                    # Extract topic groups (each contains a category heading + comments)
+                    groups = await page.query_selector_all('.topicGroup')
+                    for group in groups:
+                        group_text = await group.inner_text()
+                        if not group_text or len(group_text.strip()) < 10:
                             continue
-                            
-                        lower_text = text.lower()
+
+                        lower_text = group_text.lower()
                         is_gory = any(kw in lower_text for kw in ['gore', 'blood', 'violence', 'graphic', 'body horror', 'death'])
                         is_sexual = any(kw in lower_text for kw in ['sex', 'nudity', 'sexual', 'assault', 'rape', 'intimate'])
-                        
-                        if is_gory:
-                            scenes.append(Scene(description=text.strip(), type=SceneType.GORY, source=self.source_name))
-                        if is_sexual:
-                            scenes.append(Scene(description=text.strip(), type=SceneType.SEXUAL, source=self.source_name))
+
+                        if not is_gory and not is_sexual:
+                            continue
+
+                        scene_type = SceneType.GORY if is_gory else SceneType.SEXUAL
+
+                        # Extract individual comments within the group
+                        comments = await group.query_selector_all('.comment')
+                        if comments:
+                            for comment in comments:
+                                desc = (await comment.inner_text()).strip()
+                                if len(desc) > 20:
+                                    scenes.append(Scene(description=desc, type=scene_type, source=self.source_name))
+                        else:
+                            # Fall back to group text if no individual comments
+                            scenes.append(Scene(description=group_text.strip(), type=scene_type, source=self.source_name))
                             
                 await browser.close()
             self.log(f"Found {len(scenes)} scenes")
