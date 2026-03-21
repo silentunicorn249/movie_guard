@@ -23,12 +23,17 @@ class BaseScraper(ABC):
         self.source_name = source_name
         self.logger = logging.getLogger(f"scrapers.{source_name}")
 
-    async def scrape(self, identifier: str) -> List[Scene]:
+    async def scrape(self, identifier: str, movie_title: str = "", imdb_id: str = "") -> List[Scene]:
         """
         Scrape scenes from the source with caching.
+
+        Args:
+            identifier: Scraper-specific identifier (title or IMDb ID).
+            movie_title: Movie title used for cache folder naming.
+            imdb_id: IMDb ID used for cache folder naming.
         """
         # 1. Check Cache
-        cached = get_cached_scenes(self.source_name, identifier)
+        cached = get_cached_scenes(self.source_name, movie_title, imdb_id)
         if cached is not None:
             self.log(f"Cache hit for {identifier}")
             return cached
@@ -39,8 +44,8 @@ class BaseScraper(ABC):
 
         # 3. Save to cache (skip empty results so failed scrapes get retried)
         if scenes:
-            set_cached_scenes(self.source_name, identifier, scenes)
-        
+            set_cached_scenes(self.source_name, movie_title, imdb_id, scenes)
+
         return scenes
 
     @abstractmethod

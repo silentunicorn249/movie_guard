@@ -48,12 +48,15 @@ async def get_subtitles(options: ScraperOptions) -> ScraperResult:
 
     tasks = []
     
+    mt = options.movie_title or ""
+    iid = options.imdb_id or ""
+
     if options.movie_title:
-        tasks.append((kim_scraper.get_source_name(), kim_scraper.scrape(options.movie_title)))
-        tasks.append((dtdd_scraper.get_source_name(), dtdd_scraper.scrape(options.movie_title)))
-        
+        tasks.append((kim_scraper.get_source_name(), kim_scraper.scrape(options.movie_title, movie_title=mt, imdb_id=iid)))
+        tasks.append((dtdd_scraper.get_source_name(), dtdd_scraper.scrape(options.movie_title, movie_title=mt, imdb_id=iid)))
+
     if options.imdb_id:
-        tasks.append((imdb_scraper.get_source_name(), imdb_scraper.scrape(options.imdb_id)))
+        tasks.append((imdb_scraper.get_source_name(), imdb_scraper.scrape(options.imdb_id, movie_title=mt, imdb_id=iid)))
 
     # Run scrapers concurrently
     if tasks:

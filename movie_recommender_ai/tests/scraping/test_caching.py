@@ -1,7 +1,7 @@
 import pytest
 import os
 from typing import List
-from src.scraping.cache import get_cached_scenes, set_cached_scenes
+from src.scraping.cache import get_cached_scenes, set_cached_scenes, _movie_folder_name
 from src.scraping.scene_scraper.base import BaseScraper
 from src.scraping.models import Scene, SceneType
 
@@ -15,65 +15,74 @@ class DummyScraper(BaseScraper):
         return [Scene(description="Test scene", type=SceneType.GORY, source=self.source_name)]
 
 def test_cache_set_and_get(tmp_path, monkeypatch):
-    # Setup: monkeypatch CACHE_DIR to use tmp_path
     monkeypatch.setattr("src.scraping.cache.CACHE_DIR", str(tmp_path))
-    
+
     source = "test_source"
-    movie_id = "movie123"
+    movie_title = "Test Movie"
+    imdb_id = "tt1234567"
     test_scenes = [Scene(description="A bloody mess", type=SceneType.GORY, source=source)]
-    
+
     # Test set
-    set_cached_scenes(source, movie_id, test_scenes)
-    
+    set_cached_scenes(source, movie_title, imdb_id, test_scenes)
+
+    # Verify file exists at expected path
+    folder = _movie_folder_name(movie_title, imdb_id)
+    assert os.path.exists(tmp_path / folder / f"{source}.json")
+
     # Test get (hit)
-    cached = get_cached_scenes(source, movie_id)
+    cached = get_cached_scenes(source, movie_title, imdb_id)
     assert cached is not None
     assert len(cached) == 1
     assert cached[0].description == "A bloody mess"
-    
-    # Test get (miss)
-    assert get_cached_scenes(source, "wrong_id") is None
+
+    # Test get (miss — different source)
+    assert get_cached_scenes("other_source", movie_title, imdb_id) is None
 
 @pytest.mark.asyncio
 async def test_base_scraper_cache_logic(tmp_path, monkeypatch):
-    # Setup: monkeypatch CACHE_DIR
     monkeypatch.setattr("src.scraping.cache.CACHE_DIR", str(tmp_path))
-    
+
     scraper = DummyScraper()
-    movie_id = "cache_test_movie"
-    
+    movie_title = "Cache Test Movie"
+    imdb_id = "tt0000001"
+
     # 1. First call - should be a miss
-    scenes1 = await scraper.scrape(movie_id)
+    scenes1 = await scraper.scrape("cache_test_movie", movie_title=movie_title, imdb_id=imdb_id)
     assert scraper.scrape_called_count == 1
     assert len(scenes1) == 1
-    
+
     # 2. Second call - should be a hit (count remains 1)
-    scenes2 = await scraper.scrape(movie_id)
+    scenes2 = await scraper.scrape("cache_test_movie", movie_title=movie_title, imdb_id=imdb_id)
     assert scraper.scrape_called_count == 1
     assert len(scenes2) == 1
     assert scenes1[0].description == scenes2[0].description
-    
-    # 3. Third call with different ID - should be a miss
-    scenes3 = await scraper.scrape("another_movie")
+
+    # 3. Third call with different movie - should be a miss
+    scenes3 = await scraper.scrape("another_movie", movie_title="Another Movie", imdb_id="tt0000002")
     assert scraper.scrape_called_count == 2
 
 def test_get_cached_scenes_corrupted(tmp_path, monkeypatch):
     monkeypatch.setattr("src.scraping.cache.CACHE_DIR", str(tmp_path))
-    
+
     source = "test_source"
-    movie_id = "corrupted_id"
-    
-    # Create a corrupted (invalid JSON) cache file
-    from src.scraping.cache import _get_cache_key
-    # Note: get_cached_scenes uses source_identifier key, while get_cached_result uses title_imdb key.
-    # Looking at cache.py: key_input = f"{source_name}_{identifier}".lower()
-    import hashlib
-    key_input = f"{source}_{movie_id}".lower()
-    key = hashlib.md5(key_input.encode('utf-8')).hexdigest()
-    cache_path = tmp_path / f"{key}.json"
-    
+    movie_title = "Corrupted Movie"
+    imdb_id = "tt9999999"
+
+    # Create a corrupted (invalid JSON) cache file at the expected path
+    folder = _movie_folder_name(movie_title, imdb_id)
+    movie_dir = tmp_path / folder
+    movie_dir.mkdir(parents=True)
+    cache_path = movie_dir / f"{source}.json"
+
     with open(cache_path, 'w') as f:
         f.write("invalid json {")
-        
+
     # Should return None and not crash
-    assert get_cached_scenes(source, movie_id) is None
+    assert get_cached_scenes(source, movie_title, imdb_id) is None
+
+def test_movie_folder_name():
+    assert _movie_folder_name("The Matrix", "tt0133093") == "the-matrix_tt0133093"
+    assert _movie_folder_name("The Matrix", "") == "the-matrix"
+    assert _movie_folder_name("", "tt0133093") == "tt0133093"
+    assert _movie_folder_name("", "") == "unknown"
+    assert _movie_folder_name("Spider-Man: No Way Home", "tt1234567") == "spider-man-no-way-home_tt1234567"
