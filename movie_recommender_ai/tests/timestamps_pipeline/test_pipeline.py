@@ -125,6 +125,8 @@ class TestPipeline:
         assert len(result.timestamps) >= 1
         assert result.metadata is not None
         assert result.metadata["scenes_found"] == 2
+        assert "phase0_extracted" in result.metadata
+        assert "scenes_for_llm" in result.metadata
 
     @pytest.mark.asyncio
     async def test_cache_hit(self, tmp_path, monkeypatch):
@@ -156,6 +158,78 @@ class TestPipeline:
 
         assert result.timestamps == []
         assert "No scenes found" in result.errors[-1]
+
+    @pytest.mark.asyncio
+    async def test_phase0_extracts_embedded_timestamps(self, tmp_path, monkeypatch):
+        """Test that Phase 0 extracts timestamps from scene descriptions."""
+        # Scene with embedded timestamp should be extracted by Phase 0
+        scenes_with_timestamp = ScraperResult(
+            scenes=[
+                Scene(
+                    description="At about 45 minutes, a character is shot in the chest",
+                    type=SceneType.GORY,
+                    source="imdb",
+                ),
+                Scene(
+                    description="Intimate scene with partial nudity",
+                    type=SceneType.SEXUAL,
+                    source="kids-in-mind",
+                ),
+            ],
+            errors=[],
+        )
+
+        # Write mock SRT file
+        srt_dir = tmp_path / "subtitles" / "tt0133093"
+        srt_dir.mkdir(parents=True)
+        (srt_dir / "tt0133093.srt").write_text(MOCK_SRT)
+        monkeypatch.setattr("src.timestamps_pipeline.pipeline.SUBTITLE_DIR", str(tmp_path / "subtitles"))
+
+        mock_get_subtitles = AsyncMock(return_value=scenes_with_timestamp)
+        monkeypatch.setattr("src.timestamps_pipeline.pipeline.get_subtitles", mock_get_subtitles)
+
+        # Mock LLM client — only needed for the non-Phase-0 scene
+        mock_client = AsyncMock()
+        mock_client.provider_name = "test"
+        mock_client.current_phase = ""
+
+        async def generate_side_effect(*args, **kwargs):
+            # Return location for scene 1 (only remaining scene after Phase 0 takes scene 0)
+            prompt = kwargs.get("prompt", args[0] if args else "")
+            if "scene_location" in mock_client.current_phase or "SCENES" in str(prompt):
+                return LLMResponse(
+                    content=json.dumps({"matches": [
+                        {"scene_index": 0, "matched_chunk_ids": [0], "confidence": 0.7, "reasoning": "Music"}
+                    ]}),
+                    input_tokens=100, output_tokens=50, model="test", provider="test",
+                )
+            elif "spoiler" in mock_client.current_phase:
+                return LLMResponse(
+                    content=json.dumps({"results": [{"index": 0, "spoiler": False}, {"index": 1, "spoiler": False}]}),
+                    input_tokens=100, output_tokens=50, model="test", provider="test",
+                )
+            else:
+                return LLMResponse(
+                    content=json.dumps({"timestamps": [{
+                        "start": 475.0, "end": 495.0, "category": "SEXUAL",
+                        "description": "Brief intimate scene", "spoiler": False, "confidence": 0.75,
+                    }]}),
+                    input_tokens=100, output_tokens=50, model="test", provider="test",
+                )
+
+        mock_client.generate = AsyncMock(side_effect=generate_side_effect)
+        monkeypatch.setattr(
+            "src.timestamps_pipeline.pipeline._build_clients",
+            lambda: {"groq": mock_client, "google": mock_client},
+        )
+
+        request = PipelineRequest(movie_title="The Matrix", imdb_id="tt0133093")
+        result = await run_pipeline(request)
+
+        # Phase 0 should have extracted 1 timestamp
+        assert result.metadata["phase0_extracted"] == 1
+        assert result.metadata["scenes_for_llm"] == 1
+        assert result.metadata["scenes_found"] == 2
 
     @pytest.mark.asyncio
     async def test_missing_subtitle_file(self, tmp_path, monkeypatch):

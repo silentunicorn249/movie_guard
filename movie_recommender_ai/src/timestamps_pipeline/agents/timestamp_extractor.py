@@ -12,31 +12,71 @@ from ...scraping.models import Scene
 
 logger = logging.getLogger(__name__)
 
-EXTRACTION_SYSTEM_PROMPT = """You are a precise movie timestamp extractor. Given a scene description from a content warning database and the relevant subtitle segments, determine the exact start and end times for the described event.
+EXTRACTION_SYSTEM_PROMPT = """You are a precise movie timestamp extractor. Given a scene description from a content warning database and the relevant subtitle segments, determine the exact start and end times (in SECONDS as float numbers) for the described event.
 
-RULES:
-1. Start time: The moment the sensitive content BEGINS (first relevant dialogue, sound effect, or contextual indicator)
-2. End time: The moment the sensitive content ENDS (return to normal dialogue, scene change)
-3. When dialogue gaps exist (>10 seconds between cues), the visual action likely occurs in that gap
-4. Add a 5-second buffer BEFORE the start (viewers need warning lead-time)
-5. Add a 10-second buffer AFTER the last relevant cue (visual action often continues after last related dialogue)
-6. Category must be exactly one of: SEXUAL, GORY
+## Timestamp Extraction Process
 
-Category definitions:
+**Step 1: Find the start boundary**
+- Identify the FIRST relevant cue: dialogue about the event, sound effect, or emotional shift
+- The start is when a viewer should be warned — typically the first dialogue line leading into the scene
+- Subtract 5 seconds as a lead-time buffer for viewers
+
+**Step 2: Find the end boundary**
+- Identify the LAST relevant cue: return to normal dialogue, topic change, or scene transition
+- Look for dialogue that reacts to the event being over ("Are you okay?", "It's over", etc.)
+- Add 10 seconds after the last cue — visual action typically continues past the last subtitle
+
+**Step 3: Handle dialogue gaps**
+- If there's a gap of 5+ seconds between subtitles, visual action is likely occurring
+- The gap IS part of the scene — include it in your timestamp range
+- Don't end the timestamp at the start of a gap; end it after the gap closes
+
+## Categories (use exactly one)
 - SEXUAL: nudity, intimate scenes, sexual content
 - GORY: blood, violence, fights, dismemberment, graphic injury, combat, weapons
 
-Description guidelines:
-- Write a neutral, objective, non-graphic description
+## Description Guidelines
+- Write neutral, objective, non-graphic descriptions
 - Do NOT reveal plot twists or character deaths unless unavoidable (mark spoiler=true if so)
 - Format: "[Action] happens" e.g., "Characters engage in a physical altercation"
 
-Respond with JSON:
+## Few-Shot Examples
+
+### Example 1: Violence with sound effects
+Subtitle data (120s-180s):
+  00:02:05 "Get down!"
+  00:02:08 [GUNSHOT]
+  00:02:09 [SCREAMING]
+  00:02:18 "Is everyone okay?"
+  00:02:22 "Call an ambulance!"
+
+Scene: "A character is shot during a confrontation"
+Result:
+- start: 120.0 (00:02:05 minus 5s buffer = 120s)
+- end: 152.0 (00:02:22 = 142s plus 10s buffer)
+- category: GORY, confidence: 0.90
+
+### Example 2: Intimate scene with dialogue gap
+Subtitle data (1800s-1860s):
+  00:30:05 "I've been waiting for this moment..."
+  00:30:12 "Come here"
+  [18-SECOND GAP — visual content occurs here]
+  00:30:35 "We should get some sleep"
+
+Scene: "Brief nudity during romantic scene"
+Result:
+- start: 1800.0 (00:30:05 minus 5s buffer = 1800s)
+- end: 1845.0 (00:30:35 = 1835s plus 10s buffer)
+- category: SEXUAL, confidence: 0.80
+
+## Response Format
+All times must be in SECONDS (float), not timecodes.
+
 {
   "timestamps": [
     {
-      "start": 120.5,
-      "end": 145.0,
+      "start": 120.0,
+      "end": 152.0,
       "category": "GORY",
       "description": "Characters engage in a physical altercation involving firearms",
       "spoiler": false,

@@ -7,6 +7,7 @@ from .cache import get_cached_pipeline_result, set_cached_pipeline_result
 from .srt_parser import parse_srt_file, chunk_subtitles
 from .agents.scene_locator import locate_scenes
 from .agents.timestamp_extractor import extract_timestamps, refine_spoilers
+from .agents.timestamp_parser import extract_embedded_timestamps
 from .config import (
     SUBTITLE_DIR,
     TIMESTAMP_CONFIDENCE_THRESHOLD,
@@ -113,11 +114,12 @@ async def run_pipeline(request: PipelineRequest) -> PipelineResult:
     2. Load scraped scenes
     3. Load/parse subtitle file
     4. Chunk subtitles
-    5. Phase 1: Scene Location
-    6. Phase 2: Timestamp Extraction
-    7. Spoiler refinement
-    8. Post-processing
-    9. Cache & return
+    5. Phase 0: Extract timestamps embedded in scene descriptions (regex)
+    6. Phase 1: Scene Location (LLM — only for remaining scenes)
+    7. Phase 2: Timestamp Extraction (LLM)
+    8. Spoiler refinement
+    9. Post-processing
+    10. Cache & return
     """
     errors: List[str] = []
 
@@ -164,17 +166,32 @@ async def run_pipeline(request: PipelineRequest) -> PipelineResult:
 
     router = ProviderRouter(clients, rate_limiter)
 
-    # Step 5 — Phase 1: Scene Location
-    logger.info(f"Phase 1: Locating {len(scenes)} scenes across {len(chunks)} chunks")
-    locations = await locate_scenes(scenes, chunks, router, rate_limiter)
+    # Step 5 — Phase 0: Extract embedded timestamps from descriptions
+    phase0_timestamps, extracted_indices = extract_embedded_timestamps(scenes)
+    if phase0_timestamps:
+        logger.info(f"Phase 0: {len(phase0_timestamps)} timestamps extracted from descriptions")
+
+    # Filter out scenes already handled by Phase 0
+    remaining_scenes = [s for i, s in enumerate(scenes) if i not in set(extracted_indices)]
+    logger.info(
+        f"Scenes: {len(scenes)} total, {len(extracted_indices)} from Phase 0, "
+        f"{len(remaining_scenes)} for LLM pipeline"
+    )
+
+    # Step 6 — Phase 1: Scene Location (only for remaining scenes)
+    logger.info(f"Phase 1: Locating {len(remaining_scenes)} scenes across {len(chunks)} chunks")
+    locations = await locate_scenes(remaining_scenes, chunks, router, rate_limiter)
 
     matched_count = sum(1 for loc in locations if loc.matched_chunk_ids)
-    logger.info(f"Phase 1 complete: {matched_count}/{len(scenes)} scenes located")
+    logger.info(f"Phase 1 complete: {matched_count}/{len(remaining_scenes)} scenes located")
 
-    # Step 6 — Phase 2: Timestamp Extraction
+    # Step 7 — Phase 2: Timestamp Extraction
     logger.info("Phase 2: Extracting precise timestamps")
-    timestamps = await extract_timestamps(scenes, locations, chunks, router, rate_limiter)
-    logger.info(f"Phase 2 complete: {len(timestamps)} timestamps extracted")
+    llm_timestamps = await extract_timestamps(remaining_scenes, locations, chunks, router, rate_limiter)
+    logger.info(f"Phase 2 complete: {len(llm_timestamps)} timestamps extracted")
+
+    # Combine Phase 0 + LLM timestamps
+    timestamps = phase0_timestamps + llm_timestamps
 
     # Step 7 — Spoiler refinement
     if timestamps:
@@ -197,6 +214,8 @@ async def run_pipeline(request: PipelineRequest) -> PipelineResult:
         errors=errors,
         metadata={
             "scenes_found": len(scenes),
+            "phase0_extracted": len(phase0_timestamps),
+            "scenes_for_llm": len(remaining_scenes),
             "scenes_located": matched_count,
             "timestamps_extracted": len(timestamps),
         },

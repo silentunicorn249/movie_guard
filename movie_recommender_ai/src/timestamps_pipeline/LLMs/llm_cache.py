@@ -47,6 +47,12 @@ def set_cached_llm_response(
         os.makedirs(LLM_CACHE_DIR, exist_ok=True)
         key = _make_cache_key(provider, model, system_prompt, prompt)
         cache_path = os.path.join(LLM_CACHE_DIR, f"{key}.json")
+        parsed_content = None
+        if isinstance(response, dict) and "content" in response:
+            try:
+                parsed_content = json.loads(response["content"])
+            except (json.JSONDecodeError, TypeError):
+                pass
 
         data = {
             "cache_key": key,
@@ -55,8 +61,8 @@ def set_cached_llm_response(
             "phase": phase,
             "system_prompt_preview": system_prompt[:200],
             "user_prompt_preview": prompt[:200],
-            "actual_response": response,
-            "json_response": json.dumps(response, indent=2) if isinstance(response, dict) else str(response),
+            "response": response,
+            "json_response": parsed_content,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
 

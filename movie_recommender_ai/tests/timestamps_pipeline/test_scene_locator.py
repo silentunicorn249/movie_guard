@@ -125,3 +125,81 @@ class TestSceneLocator:
         assert len(locations) == 3
         for loc in locations:
             assert loc.confidence == 0.0
+
+    @pytest.mark.asyncio
+    async def test_scene_batching(self, rate_limiter):
+        """Test that scenes are properly batched (SCENES_PER_BATCH scenes per LLM call)."""
+        # Create 12 scenes — should be split into 2 batches (8 + 4) with SCENES_PER_BATCH=8
+        scenes = [
+            Scene(description=f"Scene {i}", type=SceneType.GORY, source="test")
+            for i in range(12)
+        ]
+
+        call_count = 0
+
+        async def counting_generate(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            # Return matches for all scenes referenced in this call
+            return LLMResponse(
+                content=json.dumps({"matches": [
+                    {"scene_index": i, "matched_chunk_ids": [0], "confidence": 0.5, "reasoning": "test"}
+                    for i in range(12)  # Return all indices; locate_scenes picks what applies
+                ]}),
+                input_tokens=500, output_tokens=200,
+                model="test-model", provider="groq",
+            )
+
+        client = AsyncMock()
+        client.provider_name = "google"
+        client.current_phase = ""
+        client.generate = AsyncMock(side_effect=counting_generate)
+
+        router = MagicMock()
+        router.clients = {"google": client, "groq": client}
+
+        chunks = _make_chunks(3)  # 3 chunks, 1 chunk batch
+        locations = await locate_scenes(scenes, chunks, router, rate_limiter)
+
+        # With 12 scenes and SCENES_PER_BATCH=8, we should have 2 scene batches
+        # With 3 chunks and CHUNKS_PER_BATCH=5, we should have 1 chunk batch
+        # Total calls: 2 scene batches * 1 chunk batch = 2 calls
+        assert call_count == 2
+        assert len(locations) == 12
+
+    @pytest.mark.asyncio
+    async def test_double_loop_batching(self, rate_limiter):
+        """Test scene batches × chunk batches double loop."""
+        scenes = [
+            Scene(description=f"Scene {i}", type=SceneType.GORY, source="test")
+            for i in range(3)  # 3 scenes, fits in 1 scene batch
+        ]
+
+        call_count = 0
+
+        async def counting_generate(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            return LLMResponse(
+                content=json.dumps({"matches": [
+                    {"scene_index": i, "matched_chunk_ids": [0], "confidence": 0.5, "reasoning": "test"}
+                    for i in range(3)
+                ]}),
+                input_tokens=500, output_tokens=200,
+                model="test-model", provider="groq",
+            )
+
+        client = AsyncMock()
+        client.provider_name = "google"
+        client.current_phase = ""
+        client.generate = AsyncMock(side_effect=counting_generate)
+
+        router = MagicMock()
+        router.clients = {"google": client, "groq": client}
+
+        chunks = _make_chunks(12)  # 12 chunks, 3 chunk batches (5+5+2)
+        locations = await locate_scenes(scenes, chunks, router, rate_limiter)
+
+        # 1 scene batch * 3 chunk batches = 3 calls
+        assert call_count == 3
+        assert len(locations) == 3

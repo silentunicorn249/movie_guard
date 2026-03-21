@@ -19,8 +19,9 @@ LLM_CACHE_ENABLED = os.getenv("LLM_CACHE_ENABLED", "true").lower() == "true"
 
 # --- Chunking ---
 CHUNK_WINDOW_MINUTES = 5
-CHUNK_OVERLAP_MINUTES = 1
+CHUNK_OVERLAP_MINUTES = 2  # 40% overlap to avoid losing boundary scenes
 CHUNKS_PER_BATCH = 5
+SCENES_PER_BATCH = 8  # Limit scenes per LLM call to reduce cognitive overload
 
 # --- Pipeline ---
 SCENE_CONFIDENCE_THRESHOLD = 0.3

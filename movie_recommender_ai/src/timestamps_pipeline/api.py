@@ -9,6 +9,7 @@ from .pipeline import run_pipeline, _build_rate_limiter, _build_clients, _dedup_
 from .srt_parser import parse_srt_file, chunk_subtitles
 from .agents.scene_locator import locate_scenes
 from .agents.timestamp_extractor import extract_timestamps, refine_spoilers
+from .agents.timestamp_parser import extract_embedded_timestamps
 from .cache import clear_pipeline_cache
 from .LLMs.llm_cache import clear_phase_cache, clear_all_llm_cache
 from .LLMs.provider_router import ProviderRouter
@@ -94,16 +95,31 @@ async def test_pipeline(request: TestPipelineRequest):
             raise HTTPException(status_code=500, detail="No LLM API keys configured")
         router = ProviderRouter(clients, rate_limiter)
 
+        # Phase 0: Extract embedded timestamps from descriptions
+        phase0_timestamps, extracted_indices = extract_embedded_timestamps(scenes)
+        if phase0_timestamps:
+            logging.info(f"Phase 0: {len(phase0_timestamps)} timestamps from descriptions")
+
+        # Filter out scenes handled by Phase 0
+        remaining_scenes = [s for i, s in enumerate(scenes) if i not in set(extracted_indices)]
+        logging.info(
+            f"Scenes: {len(scenes)} total, {len(extracted_indices)} Phase 0, "
+            f"{len(remaining_scenes)} for LLM"
+        )
+
         # Phase 1: Scene Location
-        logging.info(f"Phase 1: Locating {len(scenes)} scenes")
-        locations = await locate_scenes(scenes, chunks, router, rate_limiter)
+        logging.info(f"Phase 1: Locating {len(remaining_scenes)} scenes")
+        locations = await locate_scenes(remaining_scenes, chunks, router, rate_limiter)
         matched = sum(1 for l in locations if l.matched_chunk_ids)
-        logging.info(f"Phase 1 done: {matched}/{len(scenes)} located")
+        logging.info(f"Phase 1 done: {matched}/{len(remaining_scenes)} located")
 
         # Phase 2: Timestamp Extraction
         logging.info("Phase 2: Extracting timestamps")
-        timestamps = await extract_timestamps(scenes, locations, chunks, router, rate_limiter)
-        logging.info(f"Phase 2 done: {len(timestamps)} timestamps")
+        llm_timestamps = await extract_timestamps(remaining_scenes, locations, chunks, router, rate_limiter)
+        logging.info(f"Phase 2 done: {len(llm_timestamps)} timestamps")
+
+        # Combine Phase 0 + LLM timestamps
+        timestamps = phase0_timestamps + llm_timestamps
 
         # Phase 3: Spoiler refinement
         if timestamps:
