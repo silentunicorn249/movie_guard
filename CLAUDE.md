@@ -56,7 +56,11 @@ docker-compose up -d --build frontend      # Rebuild frontend only
 ### Data Flow
 1. User visits movie detail page → backend checks if timestamps exist
 2. If no timestamps and `processingStatus === IDLE` → enqueues BullMQ job on `movie-timestamp-processing` queue
-3. Worker picks up job → runs scrapers (IMDB, KidsInMind, DoesTheDogDie) → stores timestamps in MongoDB
+3. Worker picks up job → calls Python AI pipeline:
+   - Scrapes scenes from IMDB, KidsInMind, DoesTheDogDie
+   - Downloads SRT subtitles, chunks into 5-min windows
+   - Runs 4-phase LLM pipeline (regex → scene location → timestamp extraction → spoiler refinement)
+   - Stores final timestamps in MongoDB
 4. Frontend polls/refreshes to show results
 
 ### Backend Key Patterns
@@ -71,6 +75,100 @@ docker-compose up -d --build frontend      # Rebuild frontend only
 - **Cache**: MD5-hashed keys, JSON files stored in `.cache/scraping/`
 - **Models**: Pydantic — `Scene`, `SceneType` enum, `ScraperResult`
 - **Tests** use `pytest-asyncio` and `monkeypatch` with `tmp_path` for cache isolation
+
+### LLM Timestamp Pipeline (`src/timestamps_pipeline/`)
+
+The pipeline converts scraped scene descriptions into precise timestamp ranges by matching them against SRT subtitle files using LLMs.
+
+**Entry point:** `pipeline.py → run_pipeline()` (called from FastAPI `api.py`)
+
+#### Pipeline Phases
+
+```
+Scraped Scenes + SRT Subtitles
+        │
+        ▼
+  Phase 0: Regex Extraction (timestamp_parser.py)
+  Extracts timestamps already embedded in descriptions
+  e.g. "nudity at 1:23:45" → direct timestamp, skip LLM
+        │
+        ▼ (remaining scenes only)
+  Phase 1: Scene Location (scene_locator.py)
+  LLM matches scene descriptions to subtitle chunks
+  Uses double-loop batching: scene batches × chunk batches
+        │
+        ▼
+  Phase 2: Timestamp Extraction (timestamp_extractor.py)
+  LLM reads matched chunks to extract precise start/end seconds
+        │
+        ▼
+  Spoiler Refinement (timestamp_extractor.py → refine_spoilers)
+  LLM classifies each timestamp description as spoiler or safe
+        │
+        ▼
+  Post-processing: dedup overlapping timestamps, filter by
+  confidence threshold, sort by start time
+```
+
+#### Key Config (`config.py`)
+
+| Constant | Value | Purpose |
+|----------|-------|---------|
+| `CHUNK_WINDOW_MINUTES` | 5 | SRT subtitle window per chunk |
+| `CHUNK_OVERLAP_MINUTES` | 2 | 40% overlap prevents boundary loss |
+| `CHUNKS_PER_BATCH` | 5 | Chunks sent per LLM call |
+| `SCENES_PER_BATCH` | 8 | Scenes sent per LLM call (reduces cognitive overload) |
+| `SCENE_CONFIDENCE_THRESHOLD` | 0.3 | Min Phase 1 confidence to proceed to Phase 2 |
+| `TIMESTAMP_CONFIDENCE_THRESHOLD` | 0.2 | Min final confidence to keep timestamp |
+| `LEAD_BUFFER_SECONDS` | 5.0 | Seconds added before extracted start time |
+| `TRAILING_BUFFER_SECONDS` | 10.0 | Seconds added after extracted end time |
+| `DEDUP_OVERLAP_THRESHOLD` | 0.8 | Merge timestamps if 80%+ overlap |
+
+#### LLM Infrastructure (`LLMs/`)
+
+- **`BaseLLMClient`** — Abstract client with caching. Providers: `GroqClient`, `GoogleClient`, `OpenRouterClient`
+- **`ProviderRouter`** — Selects best available model per task type with ordered fallback chains:
+  - `BULK_LOCATION`: gemini-2.5-flash-lite → llama-4-scout → llama-3.1-8b → openrouter
+  - `PRECISE_EXTRACTION`: llama-3.3-70b → gemini-2.5-flash → llama-4-scout → openrouter
+  - `SPOILER_DETECTION`: llama-3.1-8b → qwen3-32b → gemini-2.5-flash-lite
+- **`RateLimiter`** — Per-provider/model daily token and request quotas
+- **`llm_cache.py`** — MD5-keyed JSON file cache in `.cache/llm_calls/`, tagged by phase for selective clearing
+
+#### Phase 1 Prompting Strategy
+
+The scene locator uses chain-of-thought reasoning with confidence calibration:
+1. Identify key signals in each scene (character names, actions, objects)
+2. Scan chunks for those signals in dialogue or [ACTION] tags
+3. Check for dialogue gaps (visual-only scenes happen in silence)
+4. Assign calibrated confidence (0.85+ exact match, 0.65-0.84 contextual, 0.40-0.64 inferred, <0.40 unlikely)
+
+Includes 4 few-shot examples covering high/medium/low-confidence matches and reaction-based inference. Has dedicated guidance for visual-only scenes (violence/intimate content often has no dialogue).
+
+#### Testing Strategy
+
+Tests live in `tests/timestamps_pipeline/`. Key pattern: **phase isolation testing** — each phase is unit-tested by injecting crafted inputs from the prior phase, not by mocking cache internals.
+
+- `test_phase_isolation.py` — Phase 0/1/2/spoiler isolation + cache bypass tests
+- `test_scene_locator.py` — Batching logic, prompt construction, provider fallback
+- `test_timestamp_parser.py` — Regex extraction patterns and edge cases
+- `test_pipeline.py` — Full pipeline integration with mocked LLM/scraper
+- `test_llm_cache.py` — Cache roundtrip, phase clearing, key isolation
+
+#### API Endpoints (`api.py`)
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/generate-timestamps` | POST | Full pipeline (scrapers + LLM) |
+| `/test-pipeline` | POST | LLM phases only with manual scenes (bypass scrapers) |
+| `/cache/llm` | DELETE | Clear all LLM response cache |
+| `/cache/llm/{phase}` | DELETE | Clear cache for one phase (`scene_location`, `timestamp_extraction`, `spoiler_detection`) |
+| `/cache/pipeline` | DELETE | Clear pipeline result cache |
+| `/cache/scrapers` | DELETE | Clear scraper cache |
+
+#### Known Limitations
+
+- **SEXUAL scenes underperform**: Most intimate/nudity content is purely visual with no subtitle footprint. DoesTheDogDie scraper also returns low-quality data (forum comments, UI artifacts) tagged as SEXUAL scenes.
+- **Visual-only scenes**: Any scene without dialogue (action sequences, visual nudity) can only be inferred from surrounding context — confidence is inherently lower.
 
 ### Frontend Patterns
 - React Router v6 with Layout outlet pattern

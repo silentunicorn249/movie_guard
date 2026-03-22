@@ -7,3 +7,4 @@
 .env
 /movie_recommender_ai/subtitles
 /movie_recommender_ai/.cache
+/.claude/worktrees
