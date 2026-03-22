@@ -50,6 +50,10 @@ def parse_screenplay(raw_text: str) -> List[ScreenplayBlock]:
 
     Returns blocks in document order with sequential position indices.
     """
+    # Expand tabs to spaces so indentation-based regex patterns work correctly.
+    # IMSDB scripts use tab characters (e.g. 5 tabs for character names),
+    # which would only count as 5 whitespace chars without expansion.
+    raw_text = raw_text.expandtabs()
     lines = raw_text.split("\n")
     blocks: List[ScreenplayBlock] = []
     position = 0

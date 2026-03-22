@@ -54,7 +54,9 @@ class CommonSenseMediaScraper(BaseScraper):
                 )
 
                 self.log(f"Fetching: {url}")
-                resp = await page.goto(url, wait_until="networkidle", timeout=30000)
+                resp = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                # Give JS a moment to render content sections
+                await page.wait_for_timeout(3000)
 
                 if resp and resp.status == 404:
                     self.log(f"Movie not found on CSM: {movie_title}")
