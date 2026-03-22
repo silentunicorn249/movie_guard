@@ -2,6 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Rules
+
+- **Save all scripts to `movie_recommender_ai/utils/claude_scripts/`**: When creating Python scripts for debugging, data processing, migration, file manipulation, cache inspection, or ANY one-off operational task, ALWAYS save them as files in `movie_recommender_ai/utils/claude_scripts/` with a descriptive name. NEVER run throwaway inline Python — even short scripts should be saved first, then executed. Add a docstring explaining the script's purpose and usage.
+- **Update this file after creating scripts**: After creating a new utility script, append an entry to the "Claude Code Utility Scripts" table at the bottom of this file.
+- **Check existing scripts before writing new ones**: Before creating a new utility script, review the "Claude Code Utility Scripts" table below. If an existing script already does what's needed (or is close), reuse or extend it instead of writing a duplicate.
+- **Always use the Python venv**: Run all Python commands through `movie_recommender_ai/venv/bin/python` or `venv/bin/pip`. Never use global python/pip.
+
 ## Project Overview
 
 Full-stack movie content-warning timestamp app. Users browse movies, view/propose timestamps marking sensitive scenes (sex, violence, gore, profanity), and vote on community proposals. AI lazy-loads timestamps on first movie access via async job queue.
@@ -133,7 +140,6 @@ Scraped Scenes + SRT Subtitles
   - `SPOILER_DETECTION`: llama-3.1-8b → qwen3-32b → gemini-2.5-flash-lite
 - **`RateLimiter`** — Per-provider/model daily token and request quotas
 - **`llm_cache.py`** — MD5-keyed JSON file cache in `.cache/llm_calls/{movie-slug}_{imdb_id}/{phase}/`, organized by movie and phase for selective clearing
-- **`cache.py` (pipeline)** — Pipeline result cache at `.cache/pipeline/{movie-slug}_{imdb_id}.json`, one file per movie
 
 #### Phase 1 Prompting Strategy
 
@@ -190,8 +196,21 @@ Tests live in `tests/timestamps_pipeline/`. Key pattern: **phase isolation testi
 
 ## Claude Code Utility Scripts
 
-When Claude Code creates Python scripts for debugging, data processing, migration, or any one-off operational task, they should be placed in `movie_recommender_ai/utils/claude_scripts/` and documented here.
+All one-off scripts created by Claude Code live in `movie_recommender_ai/utils/claude_scripts/`. Before creating a new script, check this table — reuse or extend existing scripts when possible.
 
-| Script | Purpose | Usage |
-|--------|---------|-------|
-| `migrate_flat_cache.py` | Migrate flat LLM, scraping, and pipeline cache files to the nested `{movie-slug}_{imdb_id}/` structure | `venv/bin/python utils/claude_scripts/migrate_flat_cache.py [--dry-run]` |
+| Script | Purpose | Usage | Tags |
+|--------|---------|-------|------|
+| `migrate_flat_cache.py` | Migrate flat `.cache/` files to nested `{movie}/{phase}/` structure | `venv/bin/python utils/claude_scripts/migrate_flat_cache.py [--dry-run]` | cache, migration |
+
+### Tags Reference
+
+Use these tags when documenting new scripts so future sessions can quickly find relevant existing tools:
+
+- **cache** — Cache inspection, migration, cleanup
+- **migration** — Data/schema migrations
+- **db** — MongoDB queries, data fixes, integrity checks
+- **debug** — Debugging helpers, log parsers, state inspectors
+- **scraper** — Scraper output inspection, test data generation
+- **llm** — LLM response analysis, prompt testing, token counting
+- **data** — Data export, import, transformation
+- **pipeline** — Pipeline debugging, intermediate result inspection
