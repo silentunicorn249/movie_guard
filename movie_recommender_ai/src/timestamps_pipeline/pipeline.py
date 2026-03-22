@@ -21,8 +21,11 @@ from .LLMs.provider_router import ProviderRouter
 from .LLMs.groq_client import GroqClient
 from .LLMs.google_client import GoogleClient
 from .LLMs.openrouter_client import OpenRouterClient
-from ..scraping.models import ScraperOptions
+from ..scraping.models import ScraperOptions, CleanStreamSegment
 from ..scraping.subtitle_scraper.subtitle_getter import get_subtitles
+from ..scraping.scene_scraper.cleanstream import fetch_cleanstream_segments
+from ..scraping.scene_scraper.screenplay import fetch_screenplay
+from .script_aligner import align_screenplay
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +95,22 @@ def _dedup_timestamps(timestamps: List[ExtractedTimestamp]) -> List[ExtractedTim
     return result
 
 
+def _cleanstream_to_timestamps(segments: list[CleanStreamSegment]) -> list[ExtractedTimestamp]:
+    """Convert CleanStream segments into ExtractedTimestamp objects."""
+    timestamps = []
+    for seg in segments:
+        desc = seg.description if seg.description else f"{seg.category.value} content"
+        timestamps.append(ExtractedTimestamp(
+            start=seg.start_seconds,
+            end=seg.end_seconds,
+            category=seg.category,
+            description=desc,
+            spoiler=False,
+            confidence=0.90,
+        ))
+    return timestamps
+
+
 def _find_subtitle_file(imdb_id: str) -> str:
     """Find the SRT subtitle file for a movie."""
     srt_path = os.path.join(SUBTITLE_DIR, imdb_id, f"{imdb_id}.srt")
@@ -129,16 +148,37 @@ async def run_pipeline(request: PipelineRequest) -> PipelineResult:
         logger.info(f"Pipeline cache hit for {request.movie_title}")
         return cached
 
-    # Step 2 — Load scraped scenes
+    # Step 2 — Load scraped scenes + CleanStream segments concurrently
+    import asyncio as _asyncio
     logger.info(f"Loading scraped scenes for {request.movie_title}")
-    scraper_result = await get_subtitles(ScraperOptions(
+
+    scraper_task = get_subtitles(ScraperOptions(
         movie_title=request.movie_title,
         imdb_id=request.imdb_id,
     ))
+    cleanstream_task = fetch_cleanstream_segments(
+        imdb_id=request.imdb_id,
+        movie_title=request.movie_title,
+    )
+    screenplay_task = fetch_screenplay(
+        movie_title=request.movie_title,
+        imdb_id=request.imdb_id,
+    )
+    scraper_result, cleanstream_segments, screenplay_blocks = await _asyncio.gather(
+        scraper_task, cleanstream_task, screenplay_task, return_exceptions=False,
+    )
+
     scenes = scraper_result.scenes
     errors.extend(scraper_result.errors)
 
-    if not scenes:
+    # Convert CleanStream segments to direct timestamps (skip LLM pipeline)
+    cleanstream_timestamps = _cleanstream_to_timestamps(cleanstream_segments)
+    if cleanstream_timestamps:
+        logger.info(
+            f"CleanStream: injecting {len(cleanstream_timestamps)} pre-validated timestamps"
+        )
+
+    if not scenes and not cleanstream_timestamps:
         logger.warning(f"No scenes found for {request.movie_title}")
         result = PipelineResult(timestamps=[], errors=errors + ["No scenes found from scrapers"])
         set_cached_pipeline_result(request.movie_title, request.imdb_id, result)
@@ -157,6 +197,15 @@ async def run_pipeline(request: PipelineRequest) -> PipelineResult:
 
     chunks = chunk_subtitles(entries)
     logger.info(f"Parsed {len(entries)} subtitle entries into {len(chunks)} chunks")
+
+    # Step 4b — Align screenplay with subtitles (if screenplay available)
+    aligned_actions = None
+    if screenplay_blocks:
+        aligned_actions = align_screenplay(screenplay_blocks, entries)
+        if aligned_actions:
+            logger.info(f"Screenplay: aligned {len(aligned_actions)} action blocks with timestamps")
+        else:
+            logger.info("Screenplay found but alignment produced no usable actions")
 
     # Build LLM infrastructure
     rate_limiter = _build_rate_limiter()
@@ -185,7 +234,7 @@ async def run_pipeline(request: PipelineRequest) -> PipelineResult:
 
     # Step 6 — Phase 1: Scene Location (only for remaining scenes)
     logger.info(f"Phase 1: Locating {len(remaining_scenes)} scenes across {len(chunks)} chunks")
-    locations = await locate_scenes(remaining_scenes, chunks, router, rate_limiter)
+    locations = await locate_scenes(remaining_scenes, chunks, router, rate_limiter, aligned_actions)
 
     matched_count = sum(1 for loc in locations if loc.matched_chunk_ids)
     logger.info(f"Phase 1 complete: {matched_count}/{len(remaining_scenes)} scenes located")
@@ -195,8 +244,8 @@ async def run_pipeline(request: PipelineRequest) -> PipelineResult:
     llm_timestamps = await extract_timestamps(remaining_scenes, locations, chunks, router, rate_limiter)
     logger.info(f"Phase 2 complete: {len(llm_timestamps)} timestamps extracted")
 
-    # Combine Phase 0 + LLM timestamps
-    timestamps = phase0_timestamps + llm_timestamps
+    # Combine CleanStream + Phase 0 + LLM timestamps
+    timestamps = cleanstream_timestamps + phase0_timestamps + llm_timestamps
 
     # Step 7 — Spoiler refinement
     if timestamps:
@@ -219,6 +268,8 @@ async def run_pipeline(request: PipelineRequest) -> PipelineResult:
         errors=errors,
         metadata={
             "scenes_found": len(scenes),
+            "cleanstream_injected": len(cleanstream_timestamps),
+            "screenplay_actions_aligned": len(aligned_actions) if aligned_actions else 0,
             "phase0_extracted": len(phase0_timestamps),
             "scenes_for_llm": len(remaining_scenes),
             "scenes_located": matched_count,

@@ -4,6 +4,7 @@ from ..models import ScraperOptions, ScraperResult, Scene
 from ..scene_scraper.imdb import ImdbScraper
 from ..scene_scraper.kids_in_mind import KidsInMindScraper
 from ..scene_scraper.does_the_dog_die import DoesTheDogDieScraper
+from ..scene_scraper.commonsensemedia import CommonSenseMediaScraper
 from ..cache import get_cached_result, set_cached_result
 
 def deduplicate_scenes(scenes: List[Scene]) -> List[Scene]:
@@ -45,15 +46,17 @@ async def get_subtitles(options: ScraperOptions) -> ScraperResult:
     kim_scraper = KidsInMindScraper()
     imdb_scraper = ImdbScraper()
     dtdd_scraper = DoesTheDogDieScraper()
+    csm_scraper = CommonSenseMediaScraper()
 
     tasks = []
-    
+
     mt = options.movie_title or ""
     iid = options.imdb_id or ""
 
     if options.movie_title:
         tasks.append((kim_scraper.get_source_name(), kim_scraper.scrape(options.movie_title, movie_title=mt, imdb_id=iid)))
         tasks.append((dtdd_scraper.get_source_name(), dtdd_scraper.scrape(options.movie_title, movie_title=mt, imdb_id=iid)))
+        tasks.append((csm_scraper.get_source_name(), csm_scraper.scrape(options.movie_title, movie_title=mt, imdb_id=iid)))
 
     if options.imdb_id:
         tasks.append((imdb_scraper.get_source_name(), imdb_scraper.scrape(options.imdb_id, movie_title=mt, imdb_id=iid)))
