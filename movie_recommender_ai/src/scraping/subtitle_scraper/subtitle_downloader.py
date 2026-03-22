@@ -8,9 +8,15 @@ from typing import Optional, Dict, Any, Callable, Awaitable, List
 from urllib.parse import urlparse
 import socket
 import shutil
+import aiohttp
+from dotenv import load_dotenv
 from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright, Browser, BrowserContext
 from ..models import validate_imdb_id
+
+_AI_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..")
+load_dotenv(os.path.join(_AI_ROOT, ".env"))
+SUBDL_API_KEY = os.getenv("SUBDL_KEY", "")
 
 DEFAULT_LANGUAGE = "English"
 SUBTITLE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "subtitles")
@@ -18,11 +24,15 @@ MAX_CONCURRENT_DOWNLOADS = 3
 
 # Allowed domains for subtitle downloads — prevents SSRF via compromised page content
 ALLOWED_DOWNLOAD_DOMAINS = {
+    "yts-subs.com",
+    "www.yts-subs.com",
+    "subtitles.yts-subs.com",
     "yifysubtitles.org",
     "www.yifysubtitles.org",
     "subdl.com",
     "www.subdl.com",
     "dl.subdl.com",
+    "api.subdl.com",
     "opensubtitles.org",
     "www.opensubtitles.org",
     "dl.opensubtitles.org",
@@ -136,7 +146,8 @@ def extract_and_rename(zip_path: str, imdb_id: str) -> str:
 
         for file_info in entries:
             # Skip symlink entries — prevents symlink attacks
-            if file_info.is_symlink():
+            # Unix symlinks have (external_attr >> 28) == 0xA
+            if (file_info.external_attr >> 28) == 0xA:
                 print(f"   ⚠️  Skipping symlink entry: {file_info.filename}")
                 continue
 
@@ -155,7 +166,7 @@ class YIFYSource(SubtitleSource):
     name = "YIFY Subtitles"
 
     async def download(self, imdb_id: str, context, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
-        search_url = f"https://yifysubtitles.org/movie-imdb/{imdb_id}"
+        search_url = f"https://yts-subs.com/movie-imdb/{imdb_id}"
         print(f"\n📡 Trying {self.name}...")
         
         page = await context.new_page()
@@ -214,9 +225,9 @@ class YIFYSource(SubtitleSource):
 
             subtitle_page_url = best_subtitle["link"]
             if not subtitle_page_url.startswith("http"):
-                subtitle_page_url = f"https://yifysubtitles.org{subtitle_page_url}"
+                subtitle_page_url = f"https://yts-subs.com{subtitle_page_url}"
 
-            if not validate_download_url(subtitle_page_url, "yifysubtitles.org"):
+            if not validate_download_url(subtitle_page_url, "yts-subs.com"):
                 raise Exception(f"Blocked unsafe subtitle page URL: {subtitle_page_url}")
 
             print(f"   Fetching download page: {subtitle_page_url}")
@@ -224,9 +235,26 @@ class YIFYSource(SubtitleSource):
             content = await page.content()
             soup = BeautifulSoup(content, 'html.parser')
             
-            download_link_elem = soup.select_one('a.download-subtitle, a.btn-download, a[href*="/subtitle/download"]')
-            zip_download_link = download_link_elem.get("href") if download_link_elem else None
-            
+            # yts-subs.com uses a base64-encoded data-link attribute on the download button
+            import base64
+            download_btn = soup.select_one('#btn-download-subtitle, a.download-subtitle, a.btn-download, a[href*="/subtitle/download"]')
+            zip_download_link = None
+
+            if download_btn:
+                # Check for base64-encoded data-link attribute (yts-subs.com pattern)
+                data_link = download_btn.get("data-link")
+                if data_link:
+                    try:
+                        zip_download_link = base64.b64decode(data_link).decode("utf-8")
+                        print(f"   Decoded data-link: {zip_download_link[:80]}...")
+                    except Exception:
+                        pass
+                # Fall back to href
+                if not zip_download_link:
+                    href = download_btn.get("href", "")
+                    if href and href != "#":
+                        zip_download_link = href
+
             if not zip_download_link:
                 button = soup.select_one('button[onclick*="download"], a[onclick*="download"]')
                 if button:
@@ -234,23 +262,27 @@ class YIFYSource(SubtitleSource):
                     match = re.search(r"""['"]([^'"]*download[^'"]*)['"]""", onclick)
                     if match:
                         zip_download_link = match.group(1)
-            
+
             if not zip_download_link:
                 raise Exception("Could not find download link")
 
             zip_url = zip_download_link
             if not zip_url.startswith("http"):
-                zip_url = f"https://yifysubtitles.org{zip_url}"
+                zip_url = f"https://yts-subs.com{zip_url}"
 
-            if not validate_download_url(zip_url, "yifysubtitles.org"):
+            if not validate_download_url(zip_url, "yts-subs.com"):
                 raise Exception(f"Blocked unsafe download URL: {zip_url}")
 
             print(f"   Downloading zip from: {zip_url}")
-            
-            # Start waiting for download
+
+            # Start waiting for download — page.goto() throws "Download is starting"
+            # when the URL is a direct file download, which is expected behavior
             async with page.expect_download() as download_info:
-                await page.goto(zip_url)
-            
+                try:
+                    await page.goto(zip_url)
+                except Exception:
+                    pass  # "Download is starting" error is expected for direct file URLs
+
             download = await download_info.value
             os.makedirs(SUBTITLE_DIR, exist_ok=True)
             fd, temp_zip_path = tempfile.mkstemp(suffix=".zip", prefix="sub_yify_", dir=SUBTITLE_DIR)
@@ -274,27 +306,108 @@ class YIFYSource(SubtitleSource):
 class SubdlSource(SubtitleSource):
     name = "Subdl"
 
-    async def download(self, imdb_id: str, context, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+    async def _api_download(self, imdb_id: str) -> Optional[str]:
+        """Download via Subdl REST API (preferred — no browser needed)."""
+        if not SUBDL_API_KEY:
+            print("   Subdl API key not configured, skipping API path")
+            return None
+
+        print(f"   Trying Subdl REST API...")
+        params = {
+            "api_key": SUBDL_API_KEY,
+            "imdb_id": imdb_id,
+            "languages": "en",
+            "subs_per_page": "30",
+            "type": "movie",
+        }
+
+        async with aiohttp.ClientSession() as session:
+            async with session.get(
+                "https://api.subdl.com/api/v1/subtitles",
+                params=params,
+                timeout=aiohttp.ClientTimeout(total=15),
+            ) as resp:
+                if resp.status != 200:
+                    raise Exception(f"Subdl API returned status {resp.status}")
+                data = await resp.json()
+
+            if not data.get("status") or not data.get("subtitles"):
+                raise Exception("Subdl API returned no subtitles")
+
+            subtitles = data["subtitles"]
+            print(f"   Subdl API found {len(subtitles)} subtitle(s)")
+
+            # Score subtitles: strongly prefer SDH (contains audio cues the LLM needs)
+            def _sdh_score(sub: dict) -> int:
+                name = (sub.get("release_name") or sub.get("name") or "").lower()
+                score = 0
+                if "sdh" in name:
+                    score += 100
+                if "[cc]" in name or "en[cc]" in name:
+                    score += 90
+                if "hearing" in name:
+                    score += 80
+                # Penalize entries explicitly marked No-SDH
+                if "no-sdh" in name or "no sdh" in name or "no_sdh" in name:
+                    score -= 200
+                return score
+
+            subtitles.sort(key=_sdh_score, reverse=True)
+            best = subtitles[0]
+            best_name = (best.get("release_name") or best.get("name") or "")
+            print(f"   Selected: {best_name[:70]} (SDH score: {_sdh_score(best)})")
+
+            dl_path = best.get("url")
+            if not dl_path:
+                raise Exception("Subdl API subtitle entry has no url field")
+
+            download_url = f"https://dl.subdl.com{dl_path}"
+            if not validate_download_url(download_url, "subdl.com"):
+                raise Exception(f"Blocked unsafe download URL: {download_url}")
+
+            print(f"   Downloading from: {download_url}")
+            async with session.get(
+                download_url,
+                timeout=aiohttp.ClientTimeout(total=30),
+            ) as dl_resp:
+                if dl_resp.status != 200:
+                    raise Exception(f"Subdl download returned status {dl_resp.status}")
+
+                os.makedirs(SUBTITLE_DIR, exist_ok=True)
+                fd, temp_zip_path = tempfile.mkstemp(suffix=".zip", prefix="sub_subdl_api_", dir=SUBTITLE_DIR)
+                os.close(fd)
+
+                total = 0
+                with open(temp_zip_path, "wb") as f:
+                    async for chunk in dl_resp.content.iter_chunked(8192):
+                        total += len(chunk)
+                        if total > MAX_DOWNLOAD_SIZE:
+                            f.close()
+                            os.remove(temp_zip_path)
+                            raise ValueError(f"Download too large (max {MAX_DOWNLOAD_SIZE} bytes)")
+                        f.write(chunk)
+
+            return extract_and_rename(temp_zip_path, imdb_id)
+
+    async def _scrape_download(self, imdb_id: str, context) -> Optional[str]:
+        """Fallback: scrape subdl.com with Playwright (TODO: improve error handling)."""
         search_url = f"https://subdl.com/s/sd{imdb_id.replace('tt', '')}"
-        print(f"\n📡 Trying {self.name}...")
-        
         page = await context.new_page()
         try:
-            print(f"   Fetching JavaScript-rendered page: {search_url}")
+            print(f"   Falling back to Subdl scraping: {search_url}")
             await page.goto(search_url, wait_until="domcontentloaded")
-            
-            # Wait for any download links to render and get them
+
             try:
                 await page.wait_for_selector('a[href*="/d/"]', timeout=10000)
             except:
-                pass # might not exist or taking too long
-                
+                pass
+
             content = await page.content()
             soup = BeautifulSoup(content, 'html.parser')
-            
+
             links = soup.select('a[href*="/d/"]')
             download_links = [{"href": link.get("href"), "text": link.text.strip().lower()} for link in links]
-            
+
             if not download_links:
                 raise Exception("No download links found on Subdl")
 
@@ -303,7 +416,6 @@ class SubdlSource(SubtitleSource):
                 if "sdh" in link["text"] or "hi" in link["text"] or "hearing impaired" in link["text"]:
                     best_link = link
                     break
-            
             if not best_link:
                 best_link = download_links[0]
 
@@ -315,28 +427,40 @@ class SubdlSource(SubtitleSource):
                 raise Exception(f"Blocked unsafe download URL: {download_url}")
 
             print(f"   Downloading from: {download_url}")
-            
             async with page.expect_download() as download_info:
                 await page.goto(download_url)
-                
+
             download = await download_info.value
             os.makedirs(SUBTITLE_DIR, exist_ok=True)
             fd, temp_zip_path = tempfile.mkstemp(suffix=".zip", prefix="sub_subdl_", dir=SUBTITLE_DIR)
             os.close(fd)
             await download.save_as(temp_zip_path)
 
-            # Validate download size
             if os.path.getsize(temp_zip_path) > MAX_DOWNLOAD_SIZE:
                 os.remove(temp_zip_path)
                 raise ValueError(f"Download too large (max {MAX_DOWNLOAD_SIZE} bytes)")
 
             return extract_and_rename(temp_zip_path, imdb_id)
+        finally:
+            await page.close()
 
+    async def download(self, imdb_id: str, context, language: str = DEFAULT_LANGUAGE) -> Optional[str]:
+        print(f"\n📡 Trying {self.name}...")
+
+        # Try REST API first (no browser needed)
+        try:
+            result = await self._api_download(imdb_id)
+            if result:
+                return result
+        except Exception as e:
+            print(f"   Subdl API failed: {e}")
+
+        # Fall back to scraping
+        try:
+            return await self._scrape_download(imdb_id, context)
         except Exception as e:
             print(f"❌ {self.name} failed: {str(e)}")
             return None
-        finally:
-            await page.close()
 
 
 class OpenSubtitlesSource(SubtitleSource):
@@ -437,7 +561,7 @@ async def _create_browser(playwright) -> Browser:
 async def _create_context(browser: Browser) -> BrowserContext:
     """Create a browser context with stealth settings and download support."""
     context = await browser.new_context(
-        user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36',
         viewport={'width': 1920, 'height': 1080},
         accept_downloads=True
     )
@@ -474,7 +598,7 @@ async def download_subtitle_async(
     validate_imdb_id(imdb_id)
     print(f"\n🎬 Downloading {language} SDH subtitles for IMDb ID: {imdb_id}")
     await _report_progress(on_progress, imdb_id, "Starting download")
-    sources = [YIFYSource(), SubdlSource(), OpenSubtitlesSource()]
+    sources = [SubdlSource(), YIFYSource(), OpenSubtitlesSource()]
 
     owns_browser = browser is None
     owns_context = context is None
