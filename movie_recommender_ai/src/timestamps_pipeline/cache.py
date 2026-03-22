@@ -1,19 +1,29 @@
 import json
 import os
-import hashlib
+import re
 from typing import Optional, List
 from .models import PipelineResult, ExtractedTimestamp
 from .config import PIPELINE_CACHE_DIR
 
 
-def _pipeline_cache_key(movie_title: str, imdb_id: str) -> str:
-    key_input = f"pipeline:title={movie_title};imdb={imdb_id}".lower()
-    return hashlib.md5(key_input.encode("utf-8")).hexdigest()
+def _movie_folder_name(movie_title: str = "", imdb_id: str = "") -> str:
+    """Create a filesystem-safe name from movie identifiers.
+
+    Format: ``{slugified-title}_{imdb_id}`` e.g. ``the-matrix_tt0133093``
+    """
+    slug = re.sub(r"[^a-z0-9]+", "-", (movie_title or "").lower().strip()).strip("-")
+    if slug and imdb_id:
+        return f"{slug}_{imdb_id}"
+    if slug:
+        return slug
+    if imdb_id:
+        return imdb_id
+    return "unknown"
 
 
 def get_cached_pipeline_result(movie_title: str, imdb_id: str) -> Optional[PipelineResult]:
-    key = _pipeline_cache_key(movie_title, imdb_id)
-    cache_path = os.path.join(PIPELINE_CACHE_DIR, f"{key}.json")
+    filename = _movie_folder_name(movie_title, imdb_id)
+    cache_path = os.path.join(PIPELINE_CACHE_DIR, f"{filename}.json")
 
     if not os.path.exists(cache_path):
         return None
@@ -35,8 +45,8 @@ def get_cached_pipeline_result(movie_title: str, imdb_id: str) -> Optional[Pipel
 def set_cached_pipeline_result(movie_title: str, imdb_id: str, result: PipelineResult) -> None:
     try:
         os.makedirs(PIPELINE_CACHE_DIR, exist_ok=True)
-        key = _pipeline_cache_key(movie_title, imdb_id)
-        cache_path = os.path.join(PIPELINE_CACHE_DIR, f"{key}.json")
+        filename = _movie_folder_name(movie_title, imdb_id)
+        cache_path = os.path.join(PIPELINE_CACHE_DIR, f"{filename}.json")
 
         data = {
             "timestamps": [t.model_dump() for t in result.timestamps],

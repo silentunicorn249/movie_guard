@@ -72,7 +72,7 @@ docker-compose up -d --build frontend      # Rebuild frontend only
 
 ### Python Scraper Patterns
 - **BaseScraper** abstract class: `scrape()` handles caching, `_scrape()` is the abstract method subclasses implement
-- **Cache**: MD5-hashed keys, JSON files stored in `.cache/scraping/`
+- **Cache**: JSON files stored in `.cache/scraping/{movie-slug}_{imdb_id}/`
 - **Models**: Pydantic — `Scene`, `SceneType` enum, `ScraperResult`
 - **Tests** use `pytest-asyncio` and `monkeypatch` with `tmp_path` for cache isolation
 
@@ -132,7 +132,8 @@ Scraped Scenes + SRT Subtitles
   - `PRECISE_EXTRACTION`: llama-3.3-70b → gemini-2.5-flash → llama-4-scout → openrouter
   - `SPOILER_DETECTION`: llama-3.1-8b → qwen3-32b → gemini-2.5-flash-lite
 - **`RateLimiter`** — Per-provider/model daily token and request quotas
-- **`llm_cache.py`** — MD5-keyed JSON file cache in `.cache/llm_calls/`, tagged by phase for selective clearing
+- **`llm_cache.py`** — MD5-keyed JSON file cache in `.cache/llm_calls/{movie-slug}_{imdb_id}/{phase}/`, organized by movie and phase for selective clearing
+- **`cache.py` (pipeline)** — Pipeline result cache at `.cache/pipeline/{movie-slug}_{imdb_id}.json`, one file per movie
 
 #### Phase 1 Prompting Strategy
 
@@ -186,3 +187,11 @@ Tests live in `tests/timestamps_pipeline/`. Key pattern: **phase isolation testi
 - Backend `.env`: `MONGO_HOST`, `MONGO_PORT`, `MONGO_DB_NAME`, `REDIS_HOST`, `REDIS_PORT`, `MEILISEARCH_HOST`, `MEILISEARCH_API_KEY`, `PORT`
 - Frontend `.env`: `VITE_MEILISEARCH_API_KEY`, `VITE_MEILISEARCH_HOST`
 - Python `.env`: `GOOGLE_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API`
+
+## Claude Code Utility Scripts
+
+When Claude Code creates Python scripts for debugging, data processing, migration, or any one-off operational task, they should be placed in `movie_recommender_ai/utils/claude_scripts/` and documented here.
+
+| Script | Purpose | Usage |
+|--------|---------|-------|
+| `migrate_flat_cache.py` | Migrate flat LLM, scraping, and pipeline cache files to the nested `{movie-slug}_{imdb_id}/` structure | `venv/bin/python utils/claude_scripts/migrate_flat_cache.py [--dry-run]` |

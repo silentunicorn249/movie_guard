@@ -89,7 +89,7 @@ def set_cached_llm_response(
             "phase": phase,
             "system_prompt_preview": system_prompt[:200],
             "user_prompt_preview": prompt[:200],
-            "response": response,
+            "actual_response": response,
             "json_response": parsed_content,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
