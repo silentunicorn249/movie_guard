@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import List
+from typing import List, Optional
 from pydantic import BaseModel
 
 from ..models import SubtitleChunk, SceneLocation
@@ -8,6 +8,7 @@ from ..LLMs.base_client import BaseLLMClient
 from ..LLMs.rate_limiter import RateLimiter
 from ..LLMs.provider_router import ProviderRouter, TaskType, TASK_MODEL_CHAINS
 from ..config import CHUNKS_PER_BATCH, SCENES_PER_BATCH
+from ..script_aligner import AlignedAction, get_actions_for_time_range
 from ...scraping.models import Scene
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,12 @@ Return JSON matching this exact schema:
   ]
 }
 
+## Script Action Annotations
+Some chunks may include [SCRIPT ACTION: ...] lines. These come from the movie's screenplay and describe VISUAL action that subtitles cannot capture (e.g. violence, nudity, physical actions). When present:
+- Treat [SCRIPT ACTION] as a HIGH-PRIORITY signal — it describes what the camera shows
+- If a scene description matches a [SCRIPT ACTION] annotation, this is strong evidence (confidence 0.75+)
+- [SCRIPT ACTION] is especially valuable for SEXUAL and purely visual GORY scenes that have no dialogue
+
 ## Rules
 - scene_index corresponds to the numbered scene in the input
 - matched_chunk_ids is a list of chunk IDs where the scene likely occurs (can be multiple for scenes spanning chunks)
@@ -88,8 +95,17 @@ class SceneLocationResponse(BaseModel):
     matches: List[SceneLocation]
 
 
-def _build_user_prompt(scenes: List[Scene], chunks: List[SubtitleChunk], scene_offset: int = 0) -> str:
-    """Build user prompt with clear structure and count headers."""
+def _build_user_prompt(
+    scenes: List[Scene],
+    chunks: List[SubtitleChunk],
+    scene_offset: int = 0,
+    aligned_actions: Optional[List[AlignedAction]] = None,
+) -> str:
+    """Build user prompt with clear structure and count headers.
+
+    If aligned_actions are provided, enriches each chunk with [SCRIPT ACTION]
+    annotations from the movie's screenplay.
+    """
     # Time range header
     if chunks:
         from ..srt_parser import seconds_to_timecode
@@ -112,6 +128,14 @@ def _build_user_prompt(scenes: List[Scene], chunks: List[SubtitleChunk], scene_o
         parts.append(f"\n--- CHUNK {chunk.chunk_id} [{c_start} → {c_end}] ---")
         parts.append(chunk.text_block)
 
+        # Inject screenplay action annotations if available
+        if aligned_actions:
+            actions_in_range = get_actions_for_time_range(
+                aligned_actions, chunk.start_seconds, chunk.end_seconds,
+            )
+            for action in actions_in_range:
+                parts.append(f"[SCRIPT ACTION: {action.text}]")
+
     parts.append(f"\nMatch each scene ({scene_offset}-{scene_offset + len(scenes) - 1}) to the chunk(s) where it most likely occurs. Use the reasoning process from the system prompt.")
     return "\n".join(parts)
 
@@ -121,11 +145,15 @@ async def locate_scenes(
     chunks: List[SubtitleChunk],
     router: ProviderRouter,
     rate_limiter: RateLimiter,
+    aligned_actions: Optional[List[AlignedAction]] = None,
 ) -> List[SceneLocation]:
     """Phase 1: Match scene descriptions to subtitle chunks.
 
     Double-loop: iterates scene batches x chunk batches to reduce cognitive
     overload (previously ALL scenes were sent with each chunk batch).
+
+    If aligned_actions are provided (from screenplay alignment), chunk prompts
+    are enriched with [SCRIPT ACTION] annotations describing visual content.
     """
     if not scenes or not chunks:
         return []
@@ -143,7 +171,7 @@ async def locate_scenes(
 
         for chunk_start in range(0, len(chunks), CHUNKS_PER_BATCH):
             chunk_batch = chunks[chunk_start : chunk_start + CHUNKS_PER_BATCH]
-            prompt = _build_user_prompt(scene_batch, chunk_batch, scene_offset)
+            prompt = _build_user_prompt(scene_batch, chunk_batch, scene_offset, aligned_actions)
 
             # Try providers in fallback order for this batch
             chain = TASK_MODEL_CHAINS.get(TaskType.BULK_LOCATION, [])

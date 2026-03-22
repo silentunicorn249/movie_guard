@@ -75,3 +75,21 @@ class ScraperOptions(BaseModel):
 class ScraperResult(BaseModel):
     scenes: List[Scene] = []
     errors: List[str] = []
+
+
+class CleanStreamSegment(BaseModel):
+    """A pre-timestamped content segment from the CleanStream API."""
+    start_ms: int
+    end_ms: int
+    category: SceneType
+    severity: str = ""
+    channel: str = ""  # "audio", "video", or "both"
+    description: str = ""
+
+    @property
+    def start_seconds(self) -> float:
+        return self.start_ms / 1000.0
+
+    @property
+    def end_seconds(self) -> float:
+        return self.end_ms / 1000.0
