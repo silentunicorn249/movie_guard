@@ -9,6 +9,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Check existing scripts before writing new ones**: Before creating a new utility script, review the "Claude Code Utility Scripts" table below. If an existing script already does what's needed (or is close), reuse or extend it instead of writing a duplicate.
 - **Always use the Python venv**: Run all Python commands through `movie_recommender_ai/venv/bin/python` or `venv/bin/pip`. Never use global python/pip.
 
+- **Commit message format**: Use the pattern `<Scope>: <Action> <description>` where:
+  - **Scope** is `AI`, `Backend`, or `Frontend` (based on which folder the changes are in). For changes spanning multiple folders, list them comma-separated (e.g., `Backend, Frontend`).
+  - **Action** is `Updated`, `Added`, or `Fixed` — whichever best describes the change.
+  - Example: `AI: Added subtitle chunk overlap config`
+  - Example: `Backend: Fixed double-vote race condition`
+  - Example: `Frontend: Updated movie detail polling logic`
+  - Example: `Backend, Frontend: Added proposal voting endpoint and UI`
+
 ## Project Overview
 
 Full-stack movie content-warning timestamp app. Users browse movies, view/propose timestamps marking sensitive scenes (sex, violence, gore, profanity), and vote on community proposals. AI lazy-loads timestamps on first movie access via async job queue.
@@ -201,6 +209,7 @@ All one-off scripts created by Claude Code live in `movie_recommender_ai/utils/c
 | Script | Purpose | Usage | Tags |
 |--------|---------|-------|------|
 | `migrate_flat_cache.py` | Migrate flat `.cache/` files to nested `{movie}/{phase}/` structure | `venv/bin/python utils/claude_scripts/migrate_flat_cache.py [--dry-run]` | cache, migration |
+| `run_pipeline_test.py` | Run full timestamp pipeline on a movie and display results with source breakdown | `venv/bin/python utils/claude_scripts/run_pipeline_test.py [--title TITLE] [--imdb IMDB_ID]` | pipeline, debug |
 
 ### Tags Reference
 
