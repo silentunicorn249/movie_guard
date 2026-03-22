@@ -136,3 +136,38 @@ Cars line the lot. Nothing moves.
         blocks = parse_screenplay(SAMPLE_SCREENPLAY)
         actions = get_action_blocks(blocks)
         assert all(b.type == BlockType.ACTION for b in actions)
+
+    def test_tab_indented_screenplay(self):
+        """IMSDB scripts use tab characters instead of spaces for indentation.
+
+        Tabs must be expanded to spaces so the indentation-based regexes work.
+        E.g. 5 tabs → 40 spaces (character names), 3 tabs → 24 spaces (dialogue).
+        """
+        # Simulate IMSDB format: 1 tab for action/headers, 5 tabs for characters, 3 tabs for dialogue
+        screenplay = (
+            "\tINT. CHASE HOTEL - NIGHT\r\n"
+            "\r\n"
+            "\tThe hotel was abandoned after a fire.\r\n"
+            "\r\n"
+            "\t\t\t\t\tTRINITY\r\n"
+            "\t\t\tIs everything in place?\r\n"
+            "\r\n"
+            "\t\t\t\t\tCYPHER (V.O.)\r\n"
+            "\t\t\tYou weren't supposed to relieve me.\r\n"
+            "\r\n"
+            "\tTrinity crouches by the window.\r\n"
+        )
+        blocks = parse_screenplay(screenplay)
+        dialogues = get_dialogue_blocks(blocks)
+        assert len(dialogues) == 2
+        assert dialogues[0].character == "TRINITY"
+        assert "in place" in dialogues[0].text.lower()
+        assert dialogues[1].character == "CYPHER"
+
+        actions = get_action_blocks(blocks)
+        assert len(actions) >= 1
+        assert any("hotel" in a.text.lower() for a in actions)
+
+        headers = [b for b in blocks if b.type == BlockType.SCENE_HEADER]
+        assert len(headers) == 1
+        assert "CHASE HOTEL" in headers[0].text
