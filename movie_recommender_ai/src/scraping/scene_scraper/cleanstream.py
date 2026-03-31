@@ -5,7 +5,8 @@ from typing import List, Optional
 
 import aiohttp
 
-from ..cache import CACHE_DIR, _movie_folder_name
+from ..cache import CACHE_DIR
+from ...shared_utils import movie_folder_name
 from ..models import CleanStreamSegment, SceneType
 
 logger = logging.getLogger("scrapers.cleanstream")
@@ -23,7 +24,7 @@ CATEGORY_MAP: dict[str, SceneType] = {
 
 
 def _cache_path(movie_title: str, imdb_id: str) -> str:
-    folder = _movie_folder_name(movie_title, imdb_id)
+    folder = movie_folder_name(movie_title, imdb_id)
     return os.path.join(CACHE_DIR, folder, "cleanstream.json")
 
 
@@ -96,8 +97,6 @@ async def fetch_cleanstream_segments(
                 start_ms=seg["startMs"],
                 end_ms=seg["endMs"],
                 category=category,
-                severity=seg.get("severity", ""),
-                channel=seg.get("channel", ""),
                 description=seg.get("comment", "") or "",
             ))
 

@@ -13,7 +13,8 @@ from typing import List, Optional
 from bs4 import BeautifulSoup
 from scrapling import StealthyFetcher
 
-from ..cache import CACHE_DIR, _movie_folder_name
+from ..cache import CACHE_DIR
+from ...shared_utils import movie_folder_name
 from ..screenplay_parser import ScreenplayBlock, parse_screenplay
 
 logger = logging.getLogger("scrapers.screenplay")
@@ -22,7 +23,7 @@ IMSDB_BASE = "https://imsdb.com"
 
 
 def _cache_path(movie_title: str, imdb_id: str) -> str:
-    folder = _movie_folder_name(movie_title, imdb_id)
+    folder = movie_folder_name(movie_title, imdb_id)
     return os.path.join(CACHE_DIR, folder, "screenplay.json")
 
 

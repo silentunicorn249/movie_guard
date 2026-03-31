@@ -1,12 +1,11 @@
 import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock
+from src.timestamps_pipeline.LLMs.base_client import LLMResponse
 from src.timestamps_pipeline.agents.scene_locator import locate_scenes
 from src.timestamps_pipeline.models import SubtitleChunk, SubtitleEntry
-from src.timestamps_pipeline.LLMs.base_client import LLMResponse
-from src.timestamps_pipeline.LLMs.rate_limiter import RateLimiter, RateLimitConfig
-from src.timestamps_pipeline.LLMs.provider_router import ProviderRouter
 from src.scraping.models import Scene, SceneType
+from .conftest import make_mock_client
 
 
 def _make_chunks(n: int) -> list[SubtitleChunk]:
@@ -27,30 +26,6 @@ def _make_chunks(n: int) -> list[SubtitleChunk]:
     return chunks
 
 
-def _make_mock_client(response_json: dict):
-    client = AsyncMock()
-    client.provider_name = "groq"
-    client.current_phase = ""
-    client.generate = AsyncMock(return_value=LLMResponse(
-        content=json.dumps(response_json),
-        input_tokens=500,
-        output_tokens=200,
-        model="test-model",
-        provider="groq",
-    ))
-    return client
-
-
-@pytest.fixture
-def rate_limiter():
-    rl = RateLimiter()
-    # Register provider/model pairs used in TASK_MODEL_CHAINS for BULK_LOCATION
-    rl.register("google", "gemini-2.5-flash-lite", RateLimitConfig(100, 1000, 100000, 1000000))
-    rl.register("groq", "meta-llama/llama-4-scout-17b-16e-instruct", RateLimitConfig(100, 1000, 100000, 1000000))
-    rl.register("groq", "llama-3.1-8b-instant", RateLimitConfig(100, 1000, 100000, 1000000))
-    return rl
-
-
 class TestSceneLocator:
     @pytest.mark.asyncio
     async def test_locates_scenes(self, sample_scenes, rate_limiter):
@@ -61,7 +36,7 @@ class TestSceneLocator:
                 {"scene_index": 2, "matched_chunk_ids": [2], "confidence": 0.6, "reasoning": "Blood reference"},
             ]
         }
-        client = _make_mock_client(response)
+        client = make_mock_client(response)
         router = MagicMock()
         router.clients = {"google": client, "groq": client}
 
@@ -98,7 +73,7 @@ class TestSceneLocator:
                 {"scene_index": 0, "matched_chunk_ids": [0], "confidence": 0.8, "reasoning": "Found"},
             ]
         }
-        client = _make_mock_client(response)
+        client = make_mock_client(response)
         router = MagicMock()
         router.clients = {"google": client, "groq": client}
 

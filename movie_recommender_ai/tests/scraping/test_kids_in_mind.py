@@ -1,6 +1,7 @@
 import pytest
 from src.scraping.scene_scraper.kids_in_mind import KidsInMindScraper
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_kim_scraper_inception():
     scraper = KidsInMindScraper()

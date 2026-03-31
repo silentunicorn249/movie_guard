@@ -52,8 +52,6 @@ class TestCleanStreamSegmentModel:
             end_ms=1000,
             category=SceneType.GORY,
         )
-        assert seg.severity == ""
-        assert seg.channel == ""
         assert seg.description == ""
 
 
@@ -64,14 +62,14 @@ class TestCleanStreamCache:
             str(tmp_path),
         )
         monkeypatch.setattr(
-            "src.scraping.scene_scraper.cleanstream._movie_folder_name",
+            "src.scraping.scene_scraper.cleanstream.movie_folder_name",
             lambda t, i: "test-movie_tt0000001",
         )
 
         segments = [
             CleanStreamSegment(
                 start_ms=1000, end_ms=2000,
-                category=SceneType.GORY, severity="high",
+                category=SceneType.GORY,
             ),
         ]
         _set_cached("Test Movie", "tt0000001", segments)

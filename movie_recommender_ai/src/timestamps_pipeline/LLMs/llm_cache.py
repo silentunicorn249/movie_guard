@@ -1,23 +1,13 @@
 import json
+import logging
 import os
-import re
-import shutil
 import hashlib
 from datetime import datetime, timezone
 from typing import Optional
 from ..config import LLM_CACHE_DIR
+from ...shared_utils import movie_folder_name
 
-
-def _movie_folder_name(movie_title: str = "", imdb_id: str = "") -> str:
-    """Create a filesystem-safe folder name from movie identifiers."""
-    slug = re.sub(r"[^a-z0-9]+", "-", (movie_title or "").lower().strip()).strip("-")
-    if slug and imdb_id:
-        return f"{slug}_{imdb_id}"
-    if slug:
-        return slug
-    if imdb_id:
-        return imdb_id
-    return "unknown"
+logger = logging.getLogger(__name__)
 
 
 def _make_cache_key(provider: str, model: str, system_prompt: str, prompt: str) -> str:
@@ -27,7 +17,7 @@ def _make_cache_key(provider: str, model: str, system_prompt: str, prompt: str) 
 
 def _build_cache_path(key: str, movie_title: str, imdb_id: str, phase: str) -> str:
     """Build the nested cache path: LLM_CACHE_DIR/{movie_folder}/{phase}/{key}.json"""
-    folder = _movie_folder_name(movie_title, imdb_id)
+    folder = movie_folder_name(movie_title, imdb_id)
     return os.path.join(LLM_CACHE_DIR, folder, phase or "unknown", f"{key}.json")
 
 
@@ -56,7 +46,8 @@ def get_cached_llm_response(
         with open(cache_path, "r", encoding="utf-8") as f:
             data = json.load(f)
         return data.get("actual_response")
-    except Exception:
+    except Exception as e:
+        logger.warning(f"Failed to read LLM cache: {e}")
         return None
 
 
@@ -96,8 +87,8 @@ def set_cached_llm_response(
 
         with open(cache_path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning(f"Failed to write LLM cache: {e}")
 
 
 def clear_phase_cache(phase: str) -> int:

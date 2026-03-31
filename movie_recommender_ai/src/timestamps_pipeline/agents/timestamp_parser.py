@@ -14,13 +14,10 @@ import logging
 from typing import List, Optional, Tuple
 
 from ..models import ExtractedTimestamp
+from ..config import PHASE0_LEAD_BUFFER_SECONDS, PHASE0_TRAILING_BUFFER_SECONDS
 from ...scraping.models import Scene
 
 logger = logging.getLogger(__name__)
-
-# Buffer around extracted timestamps (seconds)
-_LEAD_BUFFER = 5.0
-_TRAILING_BUFFER = 30.0  # Generous buffer since we only have a point-in-time
 
 # --- Regex patterns for embedded timestamps ---
 
@@ -126,11 +123,11 @@ def extract_embedded_timestamps(scenes: List[Scene]) -> Tuple[List[ExtractedTime
         start_sec, end_sec = result
 
         # Apply buffers
-        ts_start = max(0, start_sec - _LEAD_BUFFER)
+        ts_start = max(0, start_sec - PHASE0_LEAD_BUFFER_SECONDS)
         if end_sec is not None:
-            ts_end = end_sec + _TRAILING_BUFFER
+            ts_end = end_sec + PHASE0_TRAILING_BUFFER_SECONDS
         else:
-            ts_end = start_sec + _TRAILING_BUFFER
+            ts_end = start_sec + PHASE0_TRAILING_BUFFER_SECONDS
 
         timestamps.append(ExtractedTimestamp(
             start=ts_start,

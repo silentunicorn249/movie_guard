@@ -1,19 +1,13 @@
 import logging
 from abc import ABC, abstractmethod
-from typing import List, Optional
+from typing import List
 
 from ..cache import get_cached_scenes, set_cached_scenes
 from ..models import Scene
 
 
-# Setup basic logging for scrapers
 logger = logging.getLogger("scrapers")
-if not logger.handlers:
-    ch = logging.StreamHandler()
-    formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-    ch.setFormatter(formatter)
-    logger.addHandler(ch)
-    logger.setLevel(logging.INFO)
+
 
 class BaseScraper(ABC):
     """

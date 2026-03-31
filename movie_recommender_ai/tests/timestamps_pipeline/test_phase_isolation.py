@@ -34,32 +34,13 @@ import json
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
+from src.timestamps_pipeline.LLMs.base_client import LLMResponse
 from src.timestamps_pipeline.agents.scene_locator import locate_scenes
 from src.timestamps_pipeline.agents.timestamp_extractor import extract_timestamps, refine_spoilers
 from src.timestamps_pipeline.agents.timestamp_parser import extract_embedded_timestamps
 from src.timestamps_pipeline.models import SubtitleChunk, SubtitleEntry, SceneLocation, ExtractedTimestamp
-from src.timestamps_pipeline.LLMs.base_client import LLMResponse
-from src.timestamps_pipeline.LLMs.rate_limiter import RateLimiter, RateLimitConfig
 from src.scraping.models import Scene, SceneType
-
-
-# ── Shared fixtures ──────────────────────────────────────────────────────────
-
-@pytest.fixture
-def rate_limiter():
-    """Rate limiter with generous limits for all models used in TASK_MODEL_CHAINS."""
-    rl = RateLimiter()
-    for provider, model in [
-        ("google", "gemini-2.5-flash-lite"),
-        ("google", "gemini-2.5-flash"),
-        ("groq", "llama-3.3-70b-versatile"),
-        ("groq", "llama-3.1-8b-instant"),
-        ("groq", "meta-llama/llama-4-scout-17b-16e-instruct"),
-        ("groq", "qwen/qwen3-32b"),
-        ("openrouter", "meta-llama/llama-3.3-70b-instruct:free"),
-    ]:
-        rl.register(provider, model, RateLimitConfig(100, 10000, 1000000, 10000000))
-    return rl
+from .conftest import make_mock_router
 
 
 @pytest.fixture
@@ -85,21 +66,6 @@ def chunks():
     return result
 
 
-def _make_router(response_json: dict):
-    """Create a mock router with a client that returns a fixed response."""
-    client = AsyncMock()
-    client.provider_name = "google"
-    client.current_phase = ""
-    client.generate = AsyncMock(return_value=LLMResponse(
-        content=json.dumps(response_json),
-        input_tokens=500,
-        output_tokens=200,
-        model="test-model",
-        provider="google",
-    ))
-    router = MagicMock()
-    router.clients = {"google": client, "groq": client}
-    return router, client
 
 
 # ── Phase 0: Embedded Timestamp Extraction ───────────────────────────────────
@@ -159,7 +125,7 @@ class TestPhase1Isolation:
                 {"scene_index": 0, "matched_chunk_ids": [2], "confidence": 0.85, "reasoning": "Gunshot sound"}
             ]
         }
-        router, client = _make_router(response)
+        router, client = make_mock_router(response)
 
         locations = await locate_scenes(scenes, chunks, router, rate_limiter)
 
@@ -277,7 +243,7 @@ class TestPhase2Isolation:
                 "description": "A character is shot", "spoiler": False, "confidence": 0.85,
             }]
         }
-        router, client = _make_router(extraction_response)
+        router, client = make_mock_router(extraction_response)
 
         timestamps = await extract_timestamps(scenes, locations, chunks, router, rate_limiter)
 
@@ -295,7 +261,7 @@ class TestPhase2Isolation:
             SceneLocation(scene_index=0, matched_chunk_ids=[], confidence=0.0, reasoning="Not found"),
         ]
 
-        router, client = _make_router({"timestamps": []})
+        router, client = make_mock_router({"timestamps": []})
 
         timestamps = await extract_timestamps(scenes, locations, chunks, router, rate_limiter)
 
@@ -374,7 +340,7 @@ class TestSpoilerPhaseIsolation:
                 {"index": 1, "spoiler": False},
             ]
         }
-        router, client = _make_router(spoiler_response)
+        router, client = make_mock_router(spoiler_response)
 
         result = await refine_spoilers(timestamps, "Test Movie", router, rate_limiter)
 
