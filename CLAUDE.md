@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Save all scripts to `movie_recommender_ai/utils/claude_scripts/`**: When creating Python scripts for debugging, data processing, migration, file manipulation, cache inspection, or ANY one-off operational task, ALWAYS save them as files in `movie_recommender_ai/utils/claude_scripts/` with a descriptive name. NEVER run throwaway inline Python — even short scripts should be saved first, then executed. Add a docstring explaining the script's purpose and usage.
 - **Update this file after creating scripts**: After creating a new utility script, append an entry to the "Claude Code Utility Scripts" table at the bottom of this file.
 - **Check existing scripts before writing new ones**: Before creating a new utility script, review the "Claude Code Utility Scripts" table below. If an existing script already does what's needed (or is close), reuse or extend it instead of writing a duplicate.
-- **Always use the Python venv**: Run all Python commands through `movie_recommender_ai/venv/bin/python` or `venv/bin/pip`. Never use global python/pip.
+- **Always use uv for Python**: Run all Python commands through `uv run` or `.venv/Scripts/python` (Windows) / `.venv/bin/python` (Linux/Mac). Use `uv add <pkg>` to add dependencies, `uv sync` to install. Never use global python/pip.
 
 - **Commit message format**: Use the pattern `<Scope>: <Action> <description>` where:
   - **Scope** is `AI`, `Backend`, or `Frontend` (based on which folder the changes are in). For changes spanning multiple folders, list them comma-separated (e.g., `Backend, Frontend`).
@@ -52,12 +52,13 @@ npm run lint     # ESLint
 ```
 
 ### Python AI (movie_recommender_ai/)
-**IMPORTANT: Always use the venv.** Never use global python/pip.
+**IMPORTANT: Always use uv.** Never use global python/pip.
 ```bash
 cd movie_recommender_ai
-venv/bin/pip install -r requirements.txt   # Install deps
-venv/bin/python -m pytest tests/           # Run all tests
-venv/bin/python -m pytest tests/scraping/test_caching.py  # Single test file
+uv sync                                    # Install all deps (reads pyproject.toml + uv.lock)
+uv add <package>                           # Add a new dependency
+uv run pytest tests/                       # Run all tests
+uv run pytest tests/scraping/test_caching.py  # Single test file
 ```
 
 ### Docker (full stack)
