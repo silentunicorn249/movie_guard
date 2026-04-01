@@ -22,12 +22,11 @@ export const createMovie = async (req: Request, res: Response) => {
     if (error.name === "ValidationError") {
       return res.status(400).json({
         message: "Validation Error",
-        errors: error.errors,
       });
     }
     return res
       .status(500)
-      .json({ message: "Internal Server Error", error: error.message });
+      .json({ message: "Internal Server Error" });
   }
 };
 
@@ -45,19 +44,30 @@ export const searchMovies = async (req: Request, res: Response) => {
     // 2. Return immediately (No DB Query!)
     return res.status(200).json(hits);
   } catch (error: any) {
-    return res.status(500).json({ message: "Search failed", error: error.message });
+    return res.status(500).json({ message: "Search failed" });
   }
 };
 
-// --- READ ALL ---
+// --- READ ALL (paginated) ---
 export const getMovies = async (req: Request, res: Response) => {
   try {
-    const movies = await MovieModel.find();
-    return res.status(200).json(movies);
+    const page = Math.max(1, parseInt(req.query.page as string) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
+    const skip = (page - 1) * limit;
+
+    const [movies, total] = await Promise.all([
+      MovieModel.find().sort({ createdAt: -1 }).skip(skip).limit(limit),
+      MovieModel.countDocuments(),
+    ]);
+
+    return res.status(200).json({
+      data: movies,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    });
   } catch (error: any) {
     return res
       .status(500)
-      .json({ message: "Error fetching movies", error: error.message });
+      .json({ message: "Error fetching movies" });
   }
 };
 
@@ -87,7 +97,7 @@ export const updateMovie = async (req: Request, res: Response) => {
     }
     return res
       .status(500)
-      .json({ message: "Error updating movie", error: error.message });
+      .json({ message: "Error updating movie" });
   }
 };
 
@@ -105,7 +115,7 @@ export const deleteMovie = async (req: Request, res: Response) => {
   } catch (error: any) {
     return res
       .status(500)
-      .json({ message: "Error deleting movie", error: error.message });
+      .json({ message: "Error deleting movie" });
   }
 };
 
@@ -175,7 +185,7 @@ export const addTimestamp = async (req: Request, res: Response) => {
     }
     return res
       .status(500)
-      .json({ message: "Internal Server Error", error: error.message });
+      .json({ message: "Internal Server Error" });
   }
 };
 
@@ -234,7 +244,7 @@ export const addTimestamp2 = async (req: Request, res: Response) => {
     }
     return res
       .status(500)
-      .json({ message: "Internal Server Error", error: error.message });
+      .json({ message: "Internal Server Error" });
   }
 };
 
@@ -271,7 +281,7 @@ export const getMovieById = async (req: Request, res: Response) => {
   } catch (error: any) {
     return res
       .status(500)
-      .json({ message: "Error fetching movie", error: error.message });
+      .json({ message: "Error fetching movie" });
   }
 };
 
@@ -331,6 +341,6 @@ export const addTimestampDirect = async (req: Request, res: Response) => {
     }
     return res
       .status(500)
-      .json({ message: "Internal Server Error", error: error.message });
+      .json({ message: "Internal Server Error" });
   }
 };

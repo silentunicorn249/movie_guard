@@ -4,67 +4,115 @@
 services:
   # 1. DATABASE
   mongo:
-    image: mongo:latest
+    image: mongo:7.0
     container_name: movie_mongo
-    ports:
-      # The :? syntax ensures Docker stops if the variable is missing
-      - "${MONGO_PORT:?MONGO_PORT is required}:27017"
+    # No host ports exposed — only accessible via Docker network
+    expose:
+      - "27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_USERNAME:?MONGO_USERNAME is required}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_PASSWORD:?MONGO_PASSWORD is required}
     volumes:
       - mongo_data:/data/db
     networks:
       - movie_network
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+          cpus: "1.0"
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
   # 2. QUEUE (Redis)
   redis:
-    image: base-redis
+    image: redis:7.2-alpine
     container_name: movie_redis
-    ports:
-      - "${REDIS_PORT:?REDIS_PORT is required}:6379"
+    expose:
+      - "6379"
+    command: redis-server --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD is required} --appendonly yes
+    volumes:
+      - redis_data:/data
     networks:
       - movie_network
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+          cpus: "0.5"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # 3. SEARCH ENGINE
   meilisearch:
-    image: getmeili/meilisearch:latest
+    image: getmeili/meilisearch:v1.12
     container_name: movie_search
-    ports:
-      - "${MEILI_PORT:?MEILI_PORT is required}:7700"
+    expose:
+      - "7700"
     environment:
-      # We check these here to fail fast if secrets are missing
       - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:?MEILI_MASTER_KEY is required}
-      - MEILI_MAX_INDEXING_MEMORY=${MEILI_MAX_INDEXING_MEMORY:-256Mb} # :- provides a default if missing
+      - MEILI_MAX_INDEXING_MEMORY=${MEILI_MAX_INDEXING_MEMORY:-256Mb}
     volumes:
       - meili_data:/meili_data
     networks:
       - movie_network
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: "0.5"
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--spider", "http://localhost:7700/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # 4. API SERVER
   api:
     build: .
     container_name: movie_api
     restart: always
-    ports:
-      - "${PORT:?PORT is required}:${PORT}"
+    expose:
+      - "${PORT:?PORT is required}"
     environment:
       - PORT=${PORT}
-      - MONGO_DB_NAME=${MONGO_DB_NAME:? MONGO_DB_NAME is required}
+      - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:5173}
+      - MONGO_DB_NAME=${MONGO_DB_NAME:?MONGO_DB_NAME is required}
       - MONGO_HOST=mongo
-      - MONGO_PORT=${MONGO_PORT:? MONGO_PORT is required}
+      - MONGO_PORT=27017
+      - MONGO_USERNAME=${MONGO_USERNAME:?MONGO_USERNAME is required}
+      - MONGO_PASSWORD=${MONGO_PASSWORD:?MONGO_PASSWORD is required}
 
       - REDIS_HOST=redis
-      - REDIS_PORT=${REDIS_PORT:?REDIS_PORT is required}
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD is required}
 
       - MEILI_HOST=meilisearch
-      - MEILI_PORT=${MEILI_PORT:? MEILI_PORT is required}
+      - MEILI_PORT=7700
       - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:?MEILI_MASTER_KEY is required}
 
     depends_on:
-      - mongo
-      - redis
-      - meilisearch
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
     command: npm start
     networks:
       - movie_network
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: "1.0"
 
   # 5. WORKER SERVICE
   worker:
@@ -72,27 +120,39 @@ services:
     container_name: movie_worker
     restart: always
     environment:
-      - MONGO_DB_NAME=${MONGO_DB_NAME:? MONGO_DB_NAME is required}
+      - MONGO_DB_NAME=${MONGO_DB_NAME:?MONGO_DB_NAME is required}
       - MONGO_HOST=mongo
-      - MONGO_PORT=${MONGO_PORT:? MONGO_PORT is required}
+      - MONGO_PORT=27017
+      - MONGO_USERNAME=${MONGO_USERNAME:?MONGO_USERNAME is required}
+      - MONGO_PASSWORD=${MONGO_PASSWORD:?MONGO_PASSWORD is required}
 
       - REDIS_HOST=redis
-      - REDIS_PORT=${REDIS_PORT}
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD is required}
 
       - MEILI_HOST=meilisearch
-      - MEILI_PORT=${MEILI_PORT:? MEILI_PORT is required}
-      - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:? MEILI_MASTER_KEY is required}
+      - MEILI_PORT=7700
+      - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:?MEILI_MASTER_KEY is required}
     depends_on:
-      - mongo
-      - redis
-      - meilisearch
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
     command: node dist/services/worker.js
     networks:
       - movie_network
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: "1.0"
 
 volumes:
   mongo_data:
   meili_data:
+  redis_data:
 
 networks:
   movie_network:

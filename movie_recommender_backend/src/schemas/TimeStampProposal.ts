@@ -26,4 +26,8 @@ const ProposalSchema = new Schema<ITimestampProposal>({
   }
 }, { timestamps: true });
 
+// Indexes for common query patterns
+ProposalSchema.index({ movieId: 1, status: 1 });
+ProposalSchema.index({ userId: 1 });
+
 export const ProposalModel = mongoose.model<ITimestampProposal>('TimestampProposal', ProposalSchema);

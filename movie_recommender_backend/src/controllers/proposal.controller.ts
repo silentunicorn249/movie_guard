@@ -22,7 +22,7 @@ export const submitProposal = async (req: Request, res: Response) => {
 
     return res.status(201).json(newProposal);
   } catch (error: any) {
-    return res.status(500).json({ error: error.message });
+    return res.status(500).json({ message: "Internal Server Error" });
   }
 };
 
@@ -89,7 +89,7 @@ export const voteForProposal = async (req: Request, res: Response) => {
 
   } catch (error: any) {
     await session.abortTransaction();
-    return res.status(500).json({ error: error.message });
+    return res.status(500).json({ message: "Internal Server Error" });
   } finally {
     session.endSession();
   }

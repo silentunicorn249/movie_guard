@@ -11,10 +11,12 @@ dotenv.config();
 const MONGO_HOST = process.env.MONGO_HOST!;
 const MONGO_PORT = process.env.MONGO_PORT!;
 const MONGO_DB_NAME = process.env.MONGO_DB_NAME!;
+const MONGO_USERNAME = process.env.MONGO_USERNAME;
+const MONGO_PASSWORD = process.env.MONGO_PASSWORD;
 
 const REDIS_HOST = process.env.REDIS_HOST!;
 const REDIS_PORT = process.env.REDIS_PORT!;
-
+const REDIS_PASSWORD = process.env.REDIS_PASSWORD;
 
 checkEnvVarsKiller({
   MONGO_HOST,
@@ -24,13 +26,26 @@ checkEnvVarsKiller({
   REDIS_PORT,
 });
 
-const MONGO_URI = `mongodb://${MONGO_HOST}:${MONGO_PORT}/${MONGO_DB_NAME}`;
-const REDIS_CONFIG = { host: REDIS_HOST, port: parseInt(REDIS_PORT) };
+const MONGO_URI = MONGO_USERNAME && MONGO_PASSWORD
+  ? `mongodb://${MONGO_USERNAME}:${MONGO_PASSWORD}@${MONGO_HOST}:${MONGO_PORT}/${MONGO_DB_NAME}?authSource=admin`
+  : `mongodb://${MONGO_HOST}:${MONGO_PORT}/${MONGO_DB_NAME}`;
+const REDIS_CONFIG = {
+  host: REDIS_HOST,
+  port: parseInt(REDIS_PORT),
+  ...(REDIS_PASSWORD && { password: REDIS_PASSWORD }),
+};
 
 // --- DB CONNECTION ---
 const connectDB = async () => {
   try {
-    await mongoose.connect(MONGO_URI);
+    await mongoose.connect(MONGO_URI, {
+      maxPoolSize: 5,
+      minPoolSize: 2,
+      maxIdleTimeMS: 30000,
+      serverSelectionTimeoutMS: 5000,
+      socketTimeoutMS: 45000,
+      connectTimeoutMS: 10000,
+    });
     console.log("[Worker] Connected to MongoDB");
   } catch (err) {
     console.error("[Worker] MongoDB connection error:", err);
@@ -80,16 +95,23 @@ const startWorker = async () => {
         });
       }
     },
-    { connection: REDIS_CONFIG }
+    {
+      connection: REDIS_CONFIG,
+      concurrency: 2,
+      lockDuration: 600000, // 10 minutes max per job
+    }
   );
 
   // Graceful Shutdown
-  process.on("SIGINT", async () => {
+  const shutdown = async (signal: string) => {
+    console.log(`[Worker] ${signal} received. Shutting down...`);
     await worker.close();
     await mongoose.disconnect();
-    console.log("[Worker] Shutting down...");
+    console.log("[Worker] Shut down complete.");
     process.exit(0);
-  });
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 };
 
 startWorker();
