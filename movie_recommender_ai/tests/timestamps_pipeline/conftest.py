@@ -1,5 +1,9 @@
+import json
 import pytest
+from unittest.mock import AsyncMock, MagicMock
 from src.scraping.models import Scene, SceneType
+from src.timestamps_pipeline.LLMs.base_client import LLMResponse
+from src.timestamps_pipeline.LLMs.rate_limiter import RateLimiter, RateLimitConfig
 
 
 SAMPLE_SRT = """1
@@ -71,3 +75,52 @@ def sample_srt_text():
 @pytest.fixture
 def sample_scenes():
     return SAMPLE_SCENES
+
+
+# ---------------------------------------------------------------------------
+# Shared LLM mock helpers
+# ---------------------------------------------------------------------------
+
+def make_mock_client(response_json: dict, provider: str = "groq"):
+    """Create a mock LLM client that returns a fixed JSON response."""
+    client = AsyncMock()
+    client.provider_name = provider
+    client.current_phase = ""
+    client.generate = AsyncMock(return_value=LLMResponse(
+        content=json.dumps(response_json),
+        input_tokens=500,
+        output_tokens=200,
+        model="test-model",
+        provider=provider,
+    ))
+    return client
+
+
+def make_mock_router(response_json: dict, provider: str = "google"):
+    """Create a mock ProviderRouter with a client returning a fixed response."""
+    client = make_mock_client(response_json, provider=provider)
+    router = MagicMock()
+    router.clients = {"google": client, "groq": client}
+    return router, client
+
+
+def make_test_rate_limiter(models: list[tuple[str, str]] | None = None) -> RateLimiter:
+    """Create a RateLimiter with generous limits for all common test models."""
+    rl = RateLimiter()
+    default_models = [
+        ("groq", "llama-3.3-70b-versatile"),
+        ("groq", "llama-3.1-8b-instant"),
+        ("groq", "meta-llama/llama-4-scout-17b-16e-instruct"),
+        ("groq", "qwen/qwen3-32b"),
+        ("google", "gemini-2.5-flash"),
+        ("google", "gemini-2.5-flash-lite"),
+    ]
+    for provider, model in (models or default_models):
+        rl.register(provider, model, RateLimitConfig(100, 1000, 100000, 1000000))
+    return rl
+
+
+@pytest.fixture
+def rate_limiter():
+    """Pre-configured rate limiter for tests (all common models registered)."""
+    return make_test_rate_limiter()

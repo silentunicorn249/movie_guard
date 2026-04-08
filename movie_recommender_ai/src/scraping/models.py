@@ -82,8 +82,6 @@ class CleanStreamSegment(BaseModel):
     start_ms: int
     end_ms: int
     category: SceneType
-    severity: str = ""
-    channel: str = ""  # "audio", "video", or "both"
     description: str = ""
 
     @property

@@ -42,27 +42,28 @@ class ImdbScraper(BaseScraper):
                 headless=True,
                 args=['--disable-blink-features=AutomationControlled', '--disable-dev-shm-usage']
             )
-            context = await browser.new_context(
-                user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-                viewport={'width': 1920, 'height': 1080}
-            )
-            page = await context.new_page()
-            await page.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
-            await page.goto(url, wait_until='networkidle')
+            try:
+                context = await browser.new_context(
+                    user_agent='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                    viewport={'width': 1920, 'height': 1080}
+                )
+                page = await context.new_page()
+                await page.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+                await page.goto(url, wait_until='networkidle')
 
-            for section_id, scene_type in [
-                ('sub-section-violence', SceneType.GORY),
-                ('sub-section-nudity', SceneType.SEXUAL),
-            ]:
-                section = await page.query_selector(f'[data-testid="{section_id}"]')
-                if section:
-                    cards = await section.query_selector_all('div[class*="ipc-list-card"]')
-                    for card in cards:
-                        description = (await card.inner_text()).strip()
-                        if len(description) > 20:
-                            scenes.append(Scene(description=description, type=scene_type, source=self.source_name))
-
-            await browser.close()
+                for section_id, scene_type in [
+                    ('sub-section-violence', SceneType.GORY),
+                    ('sub-section-nudity', SceneType.SEXUAL),
+                ]:
+                    section = await page.query_selector(f'[data-testid="{section_id}"]')
+                    if section:
+                        cards = await section.query_selector_all('div[class*="ipc-list-card"]')
+                        for card in cards:
+                            description = (await card.inner_text()).strip()
+                            if len(description) > 20:
+                                scenes.append(Scene(description=description, type=scene_type, source=self.source_name))
+            finally:
+                await browser.close()
         return scenes
 
     async def _scrape(self, imdb_id: str) -> List[Scene]:

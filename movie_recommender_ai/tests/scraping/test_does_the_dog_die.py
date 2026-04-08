@@ -1,6 +1,7 @@
 import pytest
 from src.scraping.scene_scraper.does_the_dog_die import DoesTheDogDieScraper
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_dtdd_scraper_inception():
     scraper = DoesTheDogDieScraper()

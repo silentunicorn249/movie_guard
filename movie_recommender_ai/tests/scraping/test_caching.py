@@ -1,7 +1,8 @@
 import pytest
 import os
 from typing import List
-from src.scraping.cache import get_cached_scenes, set_cached_scenes, _movie_folder_name
+from src.scraping.cache import get_cached_scenes, set_cached_scenes
+from src.shared_utils import movie_folder_name
 from src.scraping.scene_scraper.base import BaseScraper
 from src.scraping.models import Scene, SceneType
 
@@ -26,7 +27,7 @@ def test_cache_set_and_get(tmp_path, monkeypatch):
     set_cached_scenes(source, movie_title, imdb_id, test_scenes)
 
     # Verify file exists at expected path
-    folder = _movie_folder_name(movie_title, imdb_id)
+    folder = movie_folder_name(movie_title, imdb_id)
     assert os.path.exists(tmp_path / folder / f"{source}.json")
 
     # Test get (hit)
@@ -69,7 +70,7 @@ def test_get_cached_scenes_corrupted(tmp_path, monkeypatch):
     imdb_id = "tt9999999"
 
     # Create a corrupted (invalid JSON) cache file at the expected path
-    folder = _movie_folder_name(movie_title, imdb_id)
+    folder = movie_folder_name(movie_title, imdb_id)
     movie_dir = tmp_path / folder
     movie_dir.mkdir(parents=True)
     cache_path = movie_dir / f"{source}.json"
@@ -80,9 +81,9 @@ def test_get_cached_scenes_corrupted(tmp_path, monkeypatch):
     # Should return None and not crash
     assert get_cached_scenes(source, movie_title, imdb_id) is None
 
-def test_movie_folder_name():
-    assert _movie_folder_name("The Matrix", "tt0133093") == "the-matrix_tt0133093"
-    assert _movie_folder_name("The Matrix", "") == "the-matrix"
-    assert _movie_folder_name("", "tt0133093") == "tt0133093"
-    assert _movie_folder_name("", "") == "unknown"
-    assert _movie_folder_name("Spider-Man: No Way Home", "tt1234567") == "spider-man-no-way-home_tt1234567"
+def testmovie_folder_name():
+    assert movie_folder_name("The Matrix", "tt0133093") == "the-matrix_tt0133093"
+    assert movie_folder_name("The Matrix", "") == "the-matrix"
+    assert movie_folder_name("", "tt0133093") == "tt0133093"
+    assert movie_folder_name("", "") == "unknown"
+    assert movie_folder_name("Spider-Man: No Way Home", "tt1234567") == "spider-man-no-way-home_tt1234567"

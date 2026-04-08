@@ -1,6 +1,7 @@
 import pytest
 from src.scraping.scene_scraper.imdb import ImdbScraper
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_imdb_scraper_inception():
     scraper = ImdbScraper()

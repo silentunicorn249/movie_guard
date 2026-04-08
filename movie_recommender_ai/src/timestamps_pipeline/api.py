@@ -1,24 +1,19 @@
 import logging
 import os
-from typing import List, Optional
+from typing import List
 from pydantic import BaseModel
 from fastapi import FastAPI, HTTPException
 
-from .models import PipelineRequest, PipelineResult, BackendTimestamp
-from .pipeline import run_pipeline, _build_rate_limiter, _build_clients, _dedup_timestamps, _find_subtitle_file
+from .models import PipelineRequest, BackendTimestamp
+from .pipeline import run_pipeline, build_clients, build_router, run_phases, _find_subtitle_file
 from .srt_parser import parse_srt_file, chunk_subtitles
-from .agents.scene_locator import locate_scenes
-from .agents.timestamp_extractor import extract_timestamps, refine_spoilers
-from .agents.timestamp_parser import extract_embedded_timestamps
 from .cache import clear_pipeline_cache
 from .LLMs.llm_cache import clear_phase_cache, clear_all_llm_cache
-from .LLMs.provider_router import ProviderRouter
-from .config import TIMESTAMP_CONFIDENCE_THRESHOLD
 from ..scraping.models import Scene, SceneType
-from ..scraping.cache import get_cached_result, set_cached_result, CACHE_DIR as SCRAPER_CACHE_DIR
-from ..scraping.models import ScraperResult
+from ..scraping.cache import CACHE_DIR as SCRAPER_CACHE_DIR
 
 logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Movie Timestamp AI Pipeline", version="1.0.0")
 
@@ -45,7 +40,7 @@ async def generate_timestamps(request: PipelineRequest):
         ]
 
     except Exception as e:
-        logging.exception("Pipeline failed")
+        logger.exception("Pipeline failed")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -86,58 +81,25 @@ async def test_pipeline(request: TestPipelineRequest):
             raise HTTPException(status_code=400, detail="Empty subtitle file")
 
         chunks = chunk_subtitles(entries)
-        logging.info(f"Parsed {len(entries)} entries into {len(chunks)} chunks")
+        logger.info(f"Parsed {len(entries)} entries into {len(chunks)} chunks")
 
         # Build LLM infra
-        rate_limiter = _build_rate_limiter()
-        clients = _build_clients()
+        clients = build_clients()
         if not clients:
             raise HTTPException(status_code=500, detail="No LLM API keys configured")
 
-        # Set movie context on all clients for cache folder naming
-        for client in clients.values():
-            client.current_movie_title = request.movie_title
-            client.current_movie_imdb_id = request.imdb_id
-
-        router = ProviderRouter(clients, rate_limiter)
-
-        # Phase 0: Extract embedded timestamps from descriptions
-        phase0_timestamps, extracted_indices = extract_embedded_timestamps(scenes)
-        if phase0_timestamps:
-            logging.info(f"Phase 0: {len(phase0_timestamps)} timestamps from descriptions")
-
-        # Filter out scenes handled by Phase 0
-        remaining_scenes = [s for i, s in enumerate(scenes) if i not in set(extracted_indices)]
-        logging.info(
-            f"Scenes: {len(scenes)} total, {len(extracted_indices)} Phase 0, "
-            f"{len(remaining_scenes)} for LLM"
+        router, rate_limiter = build_router(
+            request.movie_title, request.imdb_id, clients,
         )
 
-        # Phase 1: Scene Location
-        logging.info(f"Phase 1: Locating {len(remaining_scenes)} scenes")
-        locations = await locate_scenes(remaining_scenes, chunks, router, rate_limiter)
-        matched = sum(1 for l in locations if l.matched_chunk_ids)
-        logging.info(f"Phase 1 done: {matched}/{len(remaining_scenes)} located")
-
-        # Phase 2: Timestamp Extraction
-        logging.info("Phase 2: Extracting timestamps")
-        llm_timestamps = await extract_timestamps(remaining_scenes, locations, chunks, router, rate_limiter)
-        logging.info(f"Phase 2 done: {len(llm_timestamps)} timestamps")
-
-        # Combine Phase 0 + LLM timestamps
-        timestamps = phase0_timestamps + llm_timestamps
-
-        # Phase 3: Spoiler refinement
-        if timestamps:
-            timestamps = await refine_spoilers(timestamps, request.movie_title, router, rate_limiter)
-
-        # Post-process
-        timestamps = _dedup_timestamps(timestamps)
-        timestamps = [
-            t for t in timestamps
-            if t.confidence >= TIMESTAMP_CONFIDENCE_THRESHOLD and t.end >= t.start and t.start >= 0
-        ]
-        timestamps.sort(key=lambda t: t.start)
+        # Run shared pipeline phases (Phase 0 → 2 + spoiler + post-process)
+        timestamps = await run_phases(
+            scenes=scenes,
+            chunks=chunks,
+            router=router,
+            rate_limiter=rate_limiter,
+            movie_title=request.movie_title,
+        )
 
         return [
             BackendTimestamp(
@@ -150,7 +112,7 @@ async def test_pipeline(request: TestPipelineRequest):
     except HTTPException:
         raise
     except Exception as e:
-        logging.exception("Test pipeline failed")
+        logger.exception("Test pipeline failed")
         raise HTTPException(status_code=500, detail=str(e))
 
 
