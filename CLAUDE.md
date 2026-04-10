@@ -72,9 +72,11 @@ docker-compose up -d --build frontend      # Rebuild frontend only
 1. User visits movie detail page → backend checks if timestamps exist
 2. If no timestamps and `processingStatus === IDLE` → enqueues BullMQ job on `movie-timestamp-processing` queue
 3. Worker picks up job → calls Python AI pipeline:
-   - Scrapes scenes from IMDB, KidsInMind, DoesTheDogDie
-   - Downloads SRT subtitles, chunks into 5-min windows
+   - Scrapes scenes from IMDb, KidsInMind, DoesTheDogDie, CommonSenseMedia
+   - Fetches CleanStream pre-timestamped segments + IMSDB screenplay (concurrently)
+   - Downloads SRT subtitles (SDH preferred), chunks into 5-min windows with 2-min overlap
    - Runs 4-phase LLM pipeline (regex → scene location → timestamp extraction → spoiler refinement)
+   - Merges LLM timestamps with CleanStream pre-validated timestamps
    - Stores final timestamps in MongoDB
 4. Frontend polls/refreshes to show results
 
@@ -87,8 +89,15 @@ docker-compose up -d --build frontend      # Rebuild frontend only
 
 ### Python Scraper Patterns
 - **BaseScraper** abstract class: `scrape()` handles caching, `_scrape()` is the abstract method subclasses implement
-- **Cache**: JSON files stored in `.cache/scraping/{movie-slug}_{imdb_id}/`
-- **Models**: Pydantic — `Scene`, `SceneType` enum, `ScraperResult`
+- **Scene Scrapers** (all run concurrently): IMDb Parental Guide, KidsInMind, DoesTheDogDie, CommonSenseMedia
+- **Side Data Sources** (not BaseScraper subclasses):
+  - **CleanStream** — Returns `CleanStreamSegment` with pre-validated `start_ms`/`end_ms` timestamps (0.90 confidence, bypass LLM phases)
+  - **Screenplay** — Fetches from IMSDB, parsed into dialogue/action blocks, used for subtitle alignment in Phase 1
+- **Cache**: Two-level JSON cache in `.cache/scraping/{movie-slug}_{imdb_id}/`:
+  - Per-scraper: `{source_name}.json` (e.g. `imdb.json`, `cleanstream.json`)
+  - Aggregated: `_result.json` (deduplicated scenes from all scrapers)
+  - Empty results are **not** cached (failed scrapes get retried)
+- **Models**: Pydantic — `Scene`, `SceneType` enum (`GORY`, `SEXUAL`), `ScraperResult`, `CleanStreamSegment`
 - **Tests** use `pytest-asyncio` and `monkeypatch` with `tmp_path` for cache isolation
 
 ### LLM Timestamp Pipeline (`src/timestamps_pipeline/`)
@@ -97,32 +106,54 @@ The pipeline converts scraped scene descriptions into precise timestamp ranges b
 
 **Entry point:** `pipeline.py → run_pipeline()` (called from FastAPI `api.py`)
 
-#### Pipeline Phases
+#### Pipeline Flow
 
 ```
-Scraped Scenes + SRT Subtitles
+run_pipeline() entry point
+        │
+        ▼
+  ┌─ CACHE CHECK ─────────────────────────────────────┐
+  │ Pipeline cache hit? → return cached PipelineResult │
+  └────────────────────────────────────────────────────┘
+        │ (miss)
+        ▼
+  ┌─ CONCURRENT DATA LOADING ─────────────────────────┐
+  │ get_subtitles()          → scenes from 4 scrapers  │
+  │ fetch_cleanstream()      → pre-timestamped segments │
+  │ fetch_screenplay()       → dialogue/action blocks   │
+  └────────────────────────────────────────────────────┘
+        │
+        ▼
+  Load & chunk SRT subtitles (5-min windows, 2-min overlap)
+  Align screenplay to subtitles (fuzzy dialogue matching)
         │
         ▼
   Phase 0: Regex Extraction (timestamp_parser.py)
-  Extracts timestamps already embedded in descriptions
-  e.g. "nudity at 1:23:45" → direct timestamp, skip LLM
+  Extracts timestamps embedded in descriptions
+  e.g. "nudity at 1:23:45" → direct timestamp (0.95 conf)
+  Buffers: 5s lead, 30s trailing (generous for point-in-time)
         │
         ▼ (remaining scenes only)
-  Phase 1: Scene Location (scene_locator.py)
-  LLM matches scene descriptions to subtitle chunks
-  Uses double-loop batching: scene batches × chunk batches
+  Phase 1: Scene Location (scene_locator.py) [LLM]
+  Matches scene descriptions to subtitle chunks
+  Double-loop batching: 8 scenes × 5 chunks per LLM call
+  Screenplay enrichment: injects [SCRIPT ACTION] into chunks
+        │
+        ▼ (scenes with confidence ≥ 0.3)
+  Phase 2: Timestamp Extraction (timestamp_extractor.py) [LLM]
+  Reads matched chunks to extract precise start/end seconds
+  Buffers: 5s lead, 10s trailing
         │
         ▼
-  Phase 2: Timestamp Extraction (timestamp_extractor.py)
-  LLM reads matched chunks to extract precise start/end seconds
+  Spoiler Refinement (timestamp_extractor.py) [LLM]
+  Classifies each timestamp description as spoiler or safe
         │
         ▼
-  Spoiler Refinement (timestamp_extractor.py → refine_spoilers)
-  LLM classifies each timestamp description as spoiler or safe
+  MERGE: CleanStream (0.90) + Phase0 (0.95) + LLM (varies)
         │
         ▼
-  Post-processing: dedup overlapping timestamps, filter by
-  confidence threshold, sort by start time
+  Post-processing: dedup (80%+ overlap), filter by confidence
+  threshold (0.2), sort by start time → cache & return
 ```
 
 #### Key Config (`config.py`)
@@ -131,23 +162,38 @@ Scraped Scenes + SRT Subtitles
 |----------|-------|---------|
 | `CHUNK_WINDOW_MINUTES` | 5 | SRT subtitle window per chunk |
 | `CHUNK_OVERLAP_MINUTES` | 2 | 40% overlap prevents boundary loss |
-| `CHUNKS_PER_BATCH` | 5 | Chunks sent per LLM call |
-| `SCENES_PER_BATCH` | 8 | Scenes sent per LLM call (reduces cognitive overload) |
+| `CHUNKS_PER_BATCH` | 5 | Chunks sent per Phase 1 LLM call |
+| `SCENES_PER_BATCH` | 8 | Scenes sent per Phase 1 LLM call (reduces cognitive overload) |
 | `SCENE_CONFIDENCE_THRESHOLD` | 0.3 | Min Phase 1 confidence to proceed to Phase 2 |
 | `TIMESTAMP_CONFIDENCE_THRESHOLD` | 0.2 | Min final confidence to keep timestamp |
-| `LEAD_BUFFER_SECONDS` | 5.0 | Seconds added before extracted start time |
-| `TRAILING_BUFFER_SECONDS` | 10.0 | Seconds added after extracted end time |
+| `PHASE0_LEAD_BUFFER_SECONDS` | 5.0 | Lead buffer for regex-extracted timestamps |
+| `PHASE0_TRAILING_BUFFER_SECONDS` | 30.0 | Trailing buffer for regex-extracted timestamps (generous for point-in-time) |
 | `DEDUP_OVERLAP_THRESHOLD` | 0.8 | Merge timestamps if 80%+ overlap |
+| `SCENE_DEDUP_THRESHOLD` | 0.8 | Word overlap ratio to consider scenes duplicate |
 
 #### LLM Infrastructure (`LLMs/`)
 
 - **`BaseLLMClient`** — Abstract client with caching. Providers: `GroqClient`, `GoogleClient`, `OpenRouterClient`
 - **`ProviderRouter`** — Selects best available model per task type with ordered fallback chains:
-  - `BULK_LOCATION`: gemini-2.5-flash-lite → llama-4-scout → llama-3.1-8b → openrouter
-  - `PRECISE_EXTRACTION`: llama-3.3-70b → gemini-2.5-flash → llama-4-scout → openrouter
+  - `BULK_LOCATION` (Phase 1): gemini-2.5-flash-lite → llama-4-scout → llama-3.1-8b → openrouter llama-3.3-70b
+  - `PRECISE_EXTRACTION` (Phase 2): llama-3.3-70b-versatile → gemini-2.5-flash → llama-4-scout → openrouter llama-3.3-70b
   - `SPOILER_DETECTION`: llama-3.1-8b → qwen3-32b → gemini-2.5-flash-lite
-- **`RateLimiter`** — Per-provider/model daily token and request quotas
+- **Fallback behavior**: Try each (provider, model) in order; skip if provider not configured or daily quota exhausted; track failed providers per phase to avoid retrying
+- **`RateLimiter`** — Token-bucket per-minute & per-day enforcement with async blocking on quota exhaustion. Limits defined in `config.py:RATE_LIMITS` as `(RPM, RPD, input_tokens/day, output_tokens/day)` per provider/model pair
 - **`llm_cache.py`** — MD5-keyed JSON file cache in `.cache/llm_calls/{movie-slug}_{imdb_id}/{phase}/`, organized by movie and phase for selective clearing
+
+#### Caching Architecture (3 layers)
+
+| Layer | Location | Scope | Granularity |
+|-------|----------|-------|-------------|
+| **Pipeline** | `.cache/pipeline/{movie}.json` | Full `PipelineResult` | Per movie (checked first) |
+| **LLM** | `.cache/llm_calls/{movie}/{phase}/{md5}.json` | Individual LLM responses | Per call, organized by phase |
+| **Scraper** | `.cache/scraping/{movie}/` | Scene data | Per-scraper (`{source}.json`) + aggregated (`_result.json`) |
+
+- Pipeline cache stores the final merged result — if hit, no scrapers or LLM calls run
+- LLM cache keys on `MD5(provider + model + system_prompt + prompt)` — changing prompts auto-invalidates
+- Empty scraper results are **not** cached so failed scrapes get retried
+- All cache layers can be cleared independently via API endpoints
 
 #### Phase 1 Prompting Strategy
 
