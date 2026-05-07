@@ -11,3 +11,6 @@ include:
 
   - path: ./movie_recommender_frontend/docker-compose.yml
     env_file: ./movie_recommender_frontend/.env
+
+  - path: ./movie_recommender_ai/docker-compose.yml
+    env_file: ./movie_recommender_ai/.env

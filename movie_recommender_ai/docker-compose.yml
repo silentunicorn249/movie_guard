@@ -1,0 +1,21 @@
+# ==========================================
+# Movie Recommender - AI Module Docker Compose
+# ==========================================
+services:
+  ai:
+    build: .
+    container_name: movie_ai
+    restart: unless-stopped
+    ports:
+      - "${AI_PORT:-8000}:8000"
+    environment:
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - OPENROUTER_API=${OPENROUTER_API}
+    volumes:
+      - ai_cache:/app/.cache
+    networks:
+      - movie_network
+
+volumes:
+  ai_cache:
