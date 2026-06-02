@@ -13,7 +13,7 @@ class DummyScraper(BaseScraper):
 
     async def _scrape(self, identifier: str) -> List[Scene]:
         self.scrape_called_count += 1
-        return [Scene(description="Test scene", type=SceneType.GORY, source=self.source_name)]
+        return [Scene(description="Test scene", type=SceneType.GORE, source=self.source_name)]
 
 def test_cache_set_and_get(tmp_path, monkeypatch):
     monkeypatch.setattr("src.scraping.cache.CACHE_DIR", str(tmp_path))
@@ -21,7 +21,7 @@ def test_cache_set_and_get(tmp_path, monkeypatch):
     source = "test_source"
     movie_title = "Test Movie"
     imdb_id = "tt1234567"
-    test_scenes = [Scene(description="A bloody mess", type=SceneType.GORY, source=source)]
+    test_scenes = [Scene(description="A bloody mess", type=SceneType.GORE, source=source)]
 
     # Test set
     set_cached_scenes(source, movie_title, imdb_id, test_scenes)

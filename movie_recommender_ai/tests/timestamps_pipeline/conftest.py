@@ -51,17 +51,17 @@ I love you, Trinity.
 SAMPLE_SCENES = [
     Scene(
         description="A man is shot during a gun battle. Blood spurts from the wound.",
-        type=SceneType.GORY,
+        type=SceneType.GORE,
         source="kids-in-mind",
     ),
     Scene(
         description="Two characters share an intimate scene with partial nudity.",
-        type=SceneType.SEXUAL,
+        type=SceneType.SEX,
         source="imdb",
     ),
     Scene(
         description="A character is beaten and there is graphic blood.",
-        type=SceneType.GORY,
+        type=SceneType.GORE,
         source="does-the-dog-die",
     ),
 ]

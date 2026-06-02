@@ -4,13 +4,13 @@ import { ITimestamp, TimestampSchema } from './Timestamp';
 
 export interface IMovie {
   title: string;
+  imdbId?: string;
   director: string;
   releaseDate: Date;
   genres: string[];
   rating: number;
   isAvailable: boolean;
   timestamps: ITimestamp[];
-  // NEW: Track AI processing state
   processingStatus: 'IDLE' | 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
 }
 
@@ -18,6 +18,14 @@ export interface IMovieDocument extends IMovie, Document {}
 
 const movieSchemaDefinition: StrictSchemaDefinition<IMovie> = {
   title: { type: String, required: true, trim: true, unique: true },
+  imdbId: {
+    type: String,
+    required: false,
+    unique: true,
+    sparse: true,
+    match: /^tt\d{7,10}$/,
+    trim: true,
+  },
   director: { type: String, required: true },
   releaseDate: { type: Date, required: true },
   genres: { type: [String], required: true, default: [] },

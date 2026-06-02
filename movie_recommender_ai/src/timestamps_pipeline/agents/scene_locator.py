@@ -22,7 +22,7 @@ Subtitles capture DIALOGUE and [SOUND EFFECTS/ACTION TAGS] only — they do NOT 
 
 **Step 1: Identify key signals in the scene description**
 - Character names, objects, actions, locations
-- Type of content: GORY (violence, blood, weapons) or SEXUAL (nudity, intimacy)
+- Type of content: GORE (violence, blood, weapons) or SEX (nudity, intimacy)
 
 **Step 2: Scan each chunk for matching signals**
 - Direct mentions: character names, specific actions, sound effects like [GUNSHOT], [SCREAM], [CRASH]
@@ -45,22 +45,22 @@ Subtitles capture DIALOGUE and [SOUND EFFECTS/ACTION TAGS] only — they do NOT 
 ## Few-Shot Examples
 
 ### Example 1: High confidence (direct sound effect match)
-Scene: "[GORY] A character is shot during a robbery"
+Scene: "[GORE] A character is shot during a robbery"
 Chunk 5 contains: "Don't move! Give me the money!" → [GUNSHOT] → "Someone call 911!"
 → **confidence: 0.92** — Direct [GUNSHOT] sound effect + robbery dialogue context
 
 ### Example 2: Medium confidence (contextual + dialogue gap)
-Scene: "[SEXUAL] Brief nudity during a romantic scene"
+Scene: "[SEX] Brief nudity during a romantic scene"
 Chunk 12 contains: "I've wanted this for so long..." → "You're beautiful" → [8-second gap] → "We should get dressed, someone's coming"
 → **confidence: 0.72** — Romantic dialogue before gap, "get dressed" after gap implies nudity occurred
 
 ### Example 3: Low confidence (only vague thematic match)
-Scene: "[GORY] A character is stabbed in an alley"
+Scene: "[GORE] A character is stabbed in an alley"
 Chunk 3 contains: General dialogue about going to a restaurant, no violence-related content
 → **confidence: 0.0** — No relevant signals whatsoever
 
 ### Example 4: Medium confidence (reaction dialogue)
-Scene: "[GORY] Graphic car accident"
+Scene: "[GORE] Graphic car accident"
 Chunk 8 contains: "Watch out!" → [TIRES SCREECHING] → [CRASH] → [3-second gap] → "Oh no... there's blood everywhere"
 → **confidence: 0.88** — Sound effects + reaction dialogue confirm the event
 
@@ -81,7 +81,7 @@ Return JSON matching this exact schema:
 Some chunks may include [SCRIPT ACTION: ...] lines. These come from the movie's screenplay and describe VISUAL action that subtitles cannot capture (e.g. violence, nudity, physical actions). When present:
 - Treat [SCRIPT ACTION] as a HIGH-PRIORITY signal — it describes what the camera shows
 - If a scene description matches a [SCRIPT ACTION] annotation, this is strong evidence (confidence 0.75+)
-- [SCRIPT ACTION] is especially valuable for SEXUAL and purely visual GORY scenes that have no dialogue
+- [SCRIPT ACTION] is especially valuable for SEX and purely visual GORE scenes that have no dialogue
 
 ## Rules
 - scene_index corresponds to the numbered scene in the input

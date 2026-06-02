@@ -82,6 +82,9 @@ services:
       - MEILI_HOST=meilisearch
       - MEILI_PORT=${MEILI_PORT:? MEILI_PORT is required}
       - MEILI_MASTER_KEY=${MEILI_MASTER_KEY:? MEILI_MASTER_KEY is required}
+
+      - AI_SERVICE_URL=http://ai:8000
+      - AI_TIMEOUT_MS=600000
     depends_on:
       - mongo
       - redis

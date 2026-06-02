@@ -66,10 +66,10 @@ async def main():
     print(f"  EXTRACTED TIMESTAMPS ({len(result.timestamps)} total)")
     print(f"{'='*70}")
 
-    gory = [t for t in result.timestamps if t.category.value == "GORY"]
-    sexual = [t for t in result.timestamps if t.category.value == "SEXUAL"]
+    gory = [t for t in result.timestamps if t.category.value == "GORE"]
+    sexual = [t for t in result.timestamps if t.category.value == "SEX"]
 
-    for label, timestamps in [("GORY", gory), ("SEXUAL", sexual)]:
+    for label, timestamps in [("GORE", gory), ("SEX", sexual)]:
         if not timestamps:
             continue
         print(f"\n  --- {label} ({len(timestamps)}) ---")

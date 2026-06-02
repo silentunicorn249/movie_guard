@@ -141,13 +141,13 @@ class CommonSenseMediaScraper(BaseScraper):
             if is_violence:
                 scenes.append(Scene(
                     description=sentence,
-                    type=SceneType.GORY,
+                    type=SceneType.GORE,
                     source=self.source_name,
                 ))
             if is_sexual:
                 scenes.append(Scene(
                     description=sentence,
-                    type=SceneType.SEXUAL,
+                    type=SceneType.SEX,
                     source=self.source_name,
                 ))
 
@@ -157,11 +157,11 @@ class CommonSenseMediaScraper(BaseScraper):
         """Extract per-category (Violence, Sex) content descriptions."""
         scenes = []
         category_map = {
-            "Violence": SceneType.GORY,
-            "Scariness": SceneType.GORY,
-            "Sex": SceneType.SEXUAL,
-            "Romance": SceneType.SEXUAL,
-            "Nudity": SceneType.SEXUAL,
+            "Violence": SceneType.GORE,
+            "Scariness": SceneType.GORE,
+            "Sex": SceneType.SEX,
+            "Romance": SceneType.SEX,
+            "Nudity": SceneType.SEX,
         }
 
         try:

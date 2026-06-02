@@ -22,8 +22,10 @@ export type StrictSchemaDefinition<T> = {
     required?: boolean;
     default?: any;
     unique?: boolean;
+    sparse?: boolean;
     index?: boolean;
     select?: boolean;
+    match?: RegExp;
     
     // 3. Validation Options
     enum?: readonly string[] | string[];

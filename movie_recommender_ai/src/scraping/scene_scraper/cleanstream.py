@@ -15,11 +15,11 @@ CLEANSTREAM_API_BASE = "https://cleanstream.elfhosted.com/api/filters"
 
 # Map CleanStream categories to our SceneType
 CATEGORY_MAP: dict[str, SceneType] = {
-    "sex": SceneType.SEXUAL,
-    "nudity": SceneType.SEXUAL,
-    "sexual": SceneType.SEXUAL,
-    "violence": SceneType.GORY,
-    "gore": SceneType.GORY,
+    "sex": SceneType.SEX,
+    "nudity": SceneType.SEX,
+    "sexual": SceneType.SEX,
+    "violence": SceneType.GORE,
+    "gore": SceneType.GORE,
 }
 
 

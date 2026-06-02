@@ -69,7 +69,7 @@ class DoesTheDogDieScraper(BaseScraper):
                         if not is_gory and not is_sexual:
                             continue
 
-                        scene_type = SceneType.GORY if is_gory else SceneType.SEXUAL
+                        scene_type = SceneType.GORE if is_gory else SceneType.SEX
 
                         # Extract individual comments within the group
                         comments = await group.query_selector_all('.comment')

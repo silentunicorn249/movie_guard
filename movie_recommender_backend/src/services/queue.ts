@@ -1,4 +1,4 @@
-import { Queue } from "bullmq";
+import { Queue, JobsOptions } from "bullmq";
 import { checkEnvVarsKiller } from "../utils/killer";
 import dotenv from "dotenv";
 
@@ -15,3 +15,10 @@ const redisOptions = { host: REDIS_HOST, port: parseInt(REDIS_PORT!) };
 export const aiQueue = new Queue("movie-timestamp-processing", {
   connection: redisOptions,
 });
+
+export const AI_JOB_OPTIONS: JobsOptions = {
+  attempts: 3,
+  backoff: { type: "exponential", delay: 30_000 }, // 30s → 60s → 120s
+  removeOnComplete: { count: 100 },
+  removeOnFail: { count: 200 },
+};

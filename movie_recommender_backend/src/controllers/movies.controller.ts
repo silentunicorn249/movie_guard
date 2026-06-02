@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import { IMovie, MovieModel } from "../schemas/Movie";
-import { aiQueue } from "../services/queue";
+import { aiQueue, AI_JOB_OPTIONS } from "../services/queue";
 import { ITimestamp } from "../schemas/Timestamp";
 import { searchService } from "../services/search";
 
@@ -248,7 +248,7 @@ export const getMovieById = async (req: Request, res: Response) => {
     }
 
     // AI FLOW: Check if we need to lazy-load timestamps
-    if (movie.timestamps.length === 0 && movie.processingStatus === "IDLE") {
+    if (movie.timestamps.length === 0 && movie.processingStatus === "IDLE" && movie.imdbId) {
       // 1. Prevent double-queueing
       movie.processingStatus = "QUEUED";
       await movie.save();
@@ -257,7 +257,8 @@ export const getMovieById = async (req: Request, res: Response) => {
       await aiQueue.add("generate-timestamps", {
         movieId: movie._id,
         movieTitle: movie.title,
-      });
+        imdbId: movie.imdbId,
+      }, AI_JOB_OPTIONS);
 
       // 3. Return with status message
       return res.status(200).json({

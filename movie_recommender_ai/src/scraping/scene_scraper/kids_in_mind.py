@@ -54,9 +54,9 @@ class KidsInMindScraper(BaseScraper):
             for p in paragraphs:
                 text = p.get_text(separator=' ')
                 if 'VIOLENCE/GORE' in text:
-                    scenes.extend(self._extract_scenes(text, SceneType.GORY))
+                    scenes.extend(self._extract_scenes(text, SceneType.GORE))
                 if 'SEX/NUDITY' in text:
-                    scenes.extend(self._extract_scenes(text, SceneType.SEXUAL))
+                    scenes.extend(self._extract_scenes(text, SceneType.SEX))
                     
             self.log(f"Extracted {len(scenes)} scenes via scrapling and BS4")
             

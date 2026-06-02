@@ -16,24 +16,24 @@ from src.scraping.models import CleanStreamSegment, SceneType
 
 class TestCategoryMapping:
     def test_maps_sex_to_sexual(self):
-        assert _map_category("sex") == SceneType.SEXUAL
+        assert _map_category("sex") == SceneType.SEX
 
     def test_maps_nudity_to_sexual(self):
-        assert _map_category("nudity") == SceneType.SEXUAL
+        assert _map_category("nudity") == SceneType.SEX
 
     def test_maps_violence_to_gory(self):
-        assert _map_category("violence") == SceneType.GORY
+        assert _map_category("violence") == SceneType.GORE
 
     def test_maps_gore_to_gory(self):
-        assert _map_category("gore") == SceneType.GORY
+        assert _map_category("gore") == SceneType.GORE
 
     def test_unknown_returns_none(self):
         assert _map_category("language") is None
         assert _map_category("drugs") is None
 
     def test_case_insensitive(self):
-        assert _map_category("Sex") == SceneType.SEXUAL
-        assert _map_category("VIOLENCE") == SceneType.GORY
+        assert _map_category("Sex") == SceneType.SEX
+        assert _map_category("VIOLENCE") == SceneType.GORE
 
 
 class TestCleanStreamSegmentModel:
@@ -41,7 +41,7 @@ class TestCleanStreamSegmentModel:
         seg = CleanStreamSegment(
             start_ms=1625030,
             end_ms=1711760,
-            category=SceneType.SEXUAL,
+            category=SceneType.SEX,
         )
         assert seg.start_seconds == pytest.approx(1625.030)
         assert seg.end_seconds == pytest.approx(1711.760)
@@ -50,7 +50,7 @@ class TestCleanStreamSegmentModel:
         seg = CleanStreamSegment(
             start_ms=0,
             end_ms=1000,
-            category=SceneType.GORY,
+            category=SceneType.GORE,
         )
         assert seg.description == ""
 
@@ -69,7 +69,7 @@ class TestCleanStreamCache:
         segments = [
             CleanStreamSegment(
                 start_ms=1000, end_ms=2000,
-                category=SceneType.GORY,
+                category=SceneType.GORE,
             ),
         ]
         _set_cached("Test Movie", "tt0000001", segments)
@@ -78,7 +78,7 @@ class TestCleanStreamCache:
         assert cached is not None
         assert len(cached) == 1
         assert cached[0].start_ms == 1000
-        assert cached[0].category == SceneType.GORY
+        assert cached[0].category == SceneType.GORE
 
     def test_cache_miss_returns_none(self, tmp_path, monkeypatch):
         monkeypatch.setattr(
@@ -143,10 +143,10 @@ class TestFetchCleanStreamSegments:
 
         # Should have 2 segments (language is unmapped, skipped)
         assert len(segments) == 2
-        assert segments[0].category == SceneType.GORY
+        assert segments[0].category == SceneType.GORE
         assert segments[0].start_ms == 2700000
         assert segments[0].description == "Lobby shootout scene"
-        assert segments[1].category == SceneType.SEXUAL
+        assert segments[1].category == SceneType.SEX
         assert segments[1].description == ""  # comment was None
 
     @pytest.mark.asyncio
@@ -182,7 +182,7 @@ class TestFetchCleanStreamSegments:
         cached_data = [
             CleanStreamSegment(
                 start_ms=5000, end_ms=10000,
-                category=SceneType.GORY,
+                category=SceneType.GORE,
             ),
         ]
         _set_cached("The Matrix", "tt0133093", cached_data)

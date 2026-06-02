@@ -41,13 +41,13 @@ def _make_chunks() -> list[SubtitleChunk]:
 class TestTimestampExtractor:
     @pytest.mark.asyncio
     async def test_extracts_timestamps(self, rate_limiter):
-        scenes = [Scene(description="A man is shot", type=SceneType.GORY, source="test")]
+        scenes = [Scene(description="A man is shot", type=SceneType.GORE, source="test")]
         locations = [SceneLocation(scene_index=0, matched_chunk_ids=[0], confidence=0.9, reasoning="Found")]
         chunks = _make_chunks()
 
         extraction_response = {
             "timestamps": [{
-                "start": 115.0, "end": 145.0, "category": "GORY",
+                "start": 115.0, "end": 145.0, "category": "GORE",
                 "description": "A character is shot during a confrontation",
                 "spoiler": False, "confidence": 0.85,
             }]
@@ -61,11 +61,11 @@ class TestTimestampExtractor:
         assert len(result) == 1
         assert result[0].start == 115.0
         assert result[0].end == 145.0
-        assert result[0].category == SceneType.GORY
+        assert result[0].category == SceneType.GORE
 
     @pytest.mark.asyncio
     async def test_skips_low_confidence(self, rate_limiter):
-        scenes = [Scene(description="Unknown scene", type=SceneType.GORY, source="test")]
+        scenes = [Scene(description="Unknown scene", type=SceneType.GORE, source="test")]
         locations = [SceneLocation(scene_index=0, matched_chunk_ids=[], confidence=0.0, reasoning="No match")]
         chunks = _make_chunks()
 
@@ -76,7 +76,7 @@ class TestTimestampExtractor:
 
     @pytest.mark.asyncio
     async def test_handles_llm_error(self, rate_limiter):
-        scenes = [Scene(description="A fight", type=SceneType.GORY, source="test")]
+        scenes = [Scene(description="A fight", type=SceneType.GORE, source="test")]
         locations = [SceneLocation(scene_index=0, matched_chunk_ids=[0], confidence=0.8, reasoning="Found")]
         chunks = _make_chunks()
 
@@ -103,11 +103,11 @@ class TestSpoilerRefinement:
     async def test_refines_spoilers(self, rate_limiter):
         timestamps = [
             ExtractedTimestamp(
-                start=120, end=145, category=SceneType.GORY,
+                start=120, end=145, category=SceneType.GORE,
                 description="A character dies in a fight", spoiler=False, confidence=0.9,
             ),
             ExtractedTimestamp(
-                start=350, end=380, category=SceneType.SEXUAL,
+                start=350, end=380, category=SceneType.SEX,
                 description="Brief nudity", spoiler=False, confidence=0.8,
             ),
         ]
@@ -131,7 +131,7 @@ class TestSpoilerRefinement:
     async def test_handles_error_gracefully(self, rate_limiter):
         timestamps = [
             ExtractedTimestamp(
-                start=120, end=145, category=SceneType.GORY,
+                start=120, end=145, category=SceneType.GORE,
                 description="A fight", spoiler=False, confidence=0.9,
             ),
         ]

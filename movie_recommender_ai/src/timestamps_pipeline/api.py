@@ -46,7 +46,7 @@ async def generate_timestamps(request: PipelineRequest):
 
 class TestScene(BaseModel):
     description: str
-    type: str  # "SEXUAL" or "GORY"
+    type: str  # "SEX" or "GORE"
     source: str = "manual"
 
 

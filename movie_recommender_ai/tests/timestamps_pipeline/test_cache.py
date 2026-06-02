@@ -22,7 +22,7 @@ def _make_result():
             ExtractedTimestamp(
                 start=120.0,
                 end=145.0,
-                category=SceneType.GORY,
+                category=SceneType.GORE,
                 description="A fight scene occurs.",
                 spoiler=False,
                 confidence=0.85,
@@ -45,7 +45,7 @@ class TestPipelineCache:
         assert cached is not None
         assert len(cached.timestamps) == 1
         assert cached.timestamps[0].start == 120.0
-        assert cached.timestamps[0].category == SceneType.GORY
+        assert cached.timestamps[0].category == SceneType.GORE
 
     def test_cache_case_insensitive(self):
         result = _make_result()

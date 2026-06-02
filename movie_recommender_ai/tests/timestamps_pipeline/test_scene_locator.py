@@ -64,8 +64,8 @@ class TestSceneLocator:
     @pytest.mark.asyncio
     async def test_fills_unmatched_scenes(self, rate_limiter):
         scenes = [
-            Scene(description="Scene A", type=SceneType.GORY, source="test"),
-            Scene(description="Scene B", type=SceneType.SEXUAL, source="test"),
+            Scene(description="Scene A", type=SceneType.GORE, source="test"),
+            Scene(description="Scene B", type=SceneType.SEX, source="test"),
         ]
         # Only return match for scene 0, not scene 1
         response = {
@@ -106,7 +106,7 @@ class TestSceneLocator:
         """Test that scenes are properly batched (SCENES_PER_BATCH scenes per LLM call)."""
         # Create 12 scenes — should be split into 2 batches (8 + 4) with SCENES_PER_BATCH=8
         scenes = [
-            Scene(description=f"Scene {i}", type=SceneType.GORY, source="test")
+            Scene(description=f"Scene {i}", type=SceneType.GORE, source="test")
             for i in range(12)
         ]
 
@@ -146,7 +146,7 @@ class TestSceneLocator:
     async def test_double_loop_batching(self, rate_limiter):
         """Test scene batches × chunk batches double loop."""
         scenes = [
-            Scene(description=f"Scene {i}", type=SceneType.GORY, source="test")
+            Scene(description=f"Scene {i}", type=SceneType.GORE, source="test")
             for i in range(3)  # 3 scenes, fits in 1 scene batch
         ]
 

@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
-import { Worker } from "bullmq";
+import { Worker, UnrecoverableError } from "bullmq";
 import { MovieModel } from "../schemas/Movie";
-import { mockGenerateTimestamps } from "./mockAI";
+import { generateTimestamps, isRetryableError, extractErrorMessage } from "./aiService";
 import { checkEnvVarsKiller } from "../utils/killer";
 import dotenv from "dotenv";
 
@@ -47,37 +47,61 @@ const startWorker = async () => {
   const worker = new Worker(
     "movie-timestamp-processing",
     async (job) => {
-      const { movieId, movieTitle } = job.data;
-      console.log(`[Job ${job.id}] Processing timestamps for: ${movieTitle}`);
+      const { movieId, movieTitle, imdbId } = job.data;
+      const maxAttempts = job.opts.attempts ?? 1;
+      const isLastAttempt = job.attemptsMade + 1 >= maxAttempts;
+
+      // Guard: imdbId is required for AI processing
+      if (!imdbId) {
+        await MovieModel.findByIdAndUpdate(movieId, { processingStatus: "FAILED" });
+        throw new UnrecoverableError("Missing imdbId — cannot call AI pipeline");
+      }
+
+      console.log(
+        `[Job ${job.id}] Processing "${movieTitle}" (${imdbId}), attempt ${job.attemptsMade + 1}/${maxAttempts}`
+      );
 
       try {
         // 1. Update Status to PROCESSING
         await MovieModel.findByIdAndUpdate(movieId, {
           processingStatus: "PROCESSING",
         });
+        await job.updateProgress({ stage: "CALLING_AI", percent: 10 });
 
-        // 2. Call Mock AI
-        const aiTimestamps = await mockGenerateTimestamps(movieTitle);
+        // 2. Call AI Service
+        const aiTimestamps = await generateTimestamps(movieTitle, imdbId);
+        await job.updateProgress({ stage: "STORING_RESULTS", percent: 90 });
 
         // 3. Update Status to COMPLETED and Push Data
-        // We use $push with $each to append multiple items at once
         await MovieModel.findByIdAndUpdate(movieId, {
           processingStatus: "COMPLETED",
           $push: {
             timestamps: { $each: aiTimestamps },
           },
         });
+        await job.updateProgress({ stage: "DONE", percent: 100 });
 
         console.log(
           `[Job ${job.id}] Success! Added ${aiTimestamps.length} timestamps.`
         );
       } catch (error: any) {
-        console.error(`[Job ${job.id}] Failed:`, error.message);
+        const message = extractErrorMessage(error);
+        console.error(`[Job ${job.id}] Failed: ${message}`);
 
-        // Handle Failure State
-        await MovieModel.findByIdAndUpdate(movieId, {
-          processingStatus: "FAILED",
-        });
+        // Only mark FAILED on last attempt or non-retryable errors
+        if (isLastAttempt || !isRetryableError(error)) {
+          await MovieModel.findByIdAndUpdate(movieId, {
+            processingStatus: "FAILED",
+          });
+        }
+
+        // Non-retryable: stop BullMQ from retrying
+        if (!isRetryableError(error)) {
+          throw new UnrecoverableError(message);
+        }
+
+        // Retryable: re-throw for BullMQ to retry
+        throw error;
       }
     },
     { connection: REDIS_CONFIG }

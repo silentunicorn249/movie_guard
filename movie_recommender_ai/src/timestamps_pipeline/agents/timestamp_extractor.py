@@ -32,8 +32,8 @@ EXTRACTION_SYSTEM_PROMPT = """You are a precise movie timestamp extractor. Given
 - Don't end the timestamp at the start of a gap; end it after the gap closes
 
 ## Categories (use exactly one)
-- SEXUAL: nudity, intimate scenes, sexual content
-- GORY: blood, violence, fights, dismemberment, graphic injury, combat, weapons
+- SEX: nudity, intimate scenes, sexual content
+- GORE: blood, violence, fights, dismemberment, graphic injury, combat, weapons
 
 ## Description Guidelines
 - Write neutral, objective, non-graphic descriptions
@@ -54,7 +54,7 @@ Scene: "A character is shot during a confrontation"
 Result:
 - start: 120.0 (00:02:05 minus 5s buffer = 120s)
 - end: 152.0 (00:02:22 = 142s plus 10s buffer)
-- category: GORY, confidence: 0.90
+- category: GORE, confidence: 0.90
 
 ### Example 2: Intimate scene with dialogue gap
 Subtitle data (1800s-1860s):
@@ -67,7 +67,7 @@ Scene: "Brief nudity during romantic scene"
 Result:
 - start: 1800.0 (00:30:05 minus 5s buffer = 1800s)
 - end: 1845.0 (00:30:35 = 1835s plus 10s buffer)
-- category: SEXUAL, confidence: 0.80
+- category: SEX, confidence: 0.80
 
 ## Response Format
 All times must be in SECONDS (float), not timecodes.
@@ -77,7 +77,7 @@ All times must be in SECONDS (float), not timecodes.
     {
       "start": 120.0,
       "end": 152.0,
-      "category": "GORY",
+      "category": "GORE",
       "description": "Characters engage in a physical altercation involving firearms",
       "spoiler": false,
       "confidence": 0.85

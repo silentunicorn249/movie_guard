@@ -10,8 +10,8 @@ from src.scraping.models import ScraperResult, Scene, SceneType
 
 MOCK_SCENES = ScraperResult(
     scenes=[
-        Scene(description="A man is shot during a gun battle", type=SceneType.GORY, source="imdb"),
-        Scene(description="Intimate scene with partial nudity", type=SceneType.SEXUAL, source="kids-in-mind"),
+        Scene(description="A man is shot during a gun battle", type=SceneType.GORE, source="imdb"),
+        Scene(description="Intimate scene with partial nudity", type=SceneType.SEX, source="kids-in-mind"),
     ],
     errors=[],
 )
@@ -42,7 +42,7 @@ MOCK_LOCATION_RESPONSE = json.dumps({
 
 MOCK_EXTRACTION_RESPONSE_GORY = json.dumps({
     "timestamps": [{
-        "start": 115.0, "end": 135.0, "category": "GORY",
+        "start": 115.0, "end": 135.0, "category": "GORE",
         "description": "A character is shot during a confrontation",
         "spoiler": False, "confidence": 0.85,
     }]
@@ -50,7 +50,7 @@ MOCK_EXTRACTION_RESPONSE_GORY = json.dumps({
 
 MOCK_EXTRACTION_RESPONSE_SEXUAL = json.dumps({
     "timestamps": [{
-        "start": 475.0, "end": 495.0, "category": "SEXUAL",
+        "start": 475.0, "end": 495.0, "category": "SEX",
         "description": "Brief intimate scene",
         "spoiler": False, "confidence": 0.75,
     }]
@@ -143,7 +143,7 @@ class TestPipeline:
 
         cached_result = PipelineResult(
             timestamps=[ExtractedTimestamp(
-                start=100, end=120, category=SceneType.GORY,
+                start=100, end=120, category=SceneType.GORE,
                 description="Cached result", spoiler=False, confidence=0.9,
             )],
             errors=[],
@@ -175,12 +175,12 @@ class TestPipeline:
             scenes=[
                 Scene(
                     description="At about 45 minutes, a character is shot in the chest",
-                    type=SceneType.GORY,
+                    type=SceneType.GORE,
                     source="imdb",
                 ),
                 Scene(
                     description="Intimate scene with partial nudity",
-                    type=SceneType.SEXUAL,
+                    type=SceneType.SEX,
                     source="kids-in-mind",
                 ),
             ],
@@ -219,7 +219,7 @@ class TestPipeline:
             else:
                 return LLMResponse(
                     content=json.dumps({"timestamps": [{
-                        "start": 475.0, "end": 495.0, "category": "SEXUAL",
+                        "start": 475.0, "end": 495.0, "category": "SEX",
                         "description": "Brief intimate scene", "spoiler": False, "confidence": 0.75,
                     }]}),
                     input_tokens=100, output_tokens=50, model="test", provider="test",
@@ -256,9 +256,9 @@ class TestDedupTimestamps:
     def test_merges_overlapping_same_category(self):
         # 100-120 and 102-122: overlap=18, shorter=20, ratio=0.9 > 0.8
         timestamps = [
-            ExtractedTimestamp(start=100, end=120, category=SceneType.GORY,
+            ExtractedTimestamp(start=100, end=120, category=SceneType.GORE,
                              description="Fight scene A", spoiler=False, confidence=0.8),
-            ExtractedTimestamp(start=102, end=122, category=SceneType.GORY,
+            ExtractedTimestamp(start=102, end=122, category=SceneType.GORE,
                              description="Fight scene B", spoiler=False, confidence=0.9),
         ]
         result = _dedup_timestamps(timestamps)
@@ -269,9 +269,9 @@ class TestDedupTimestamps:
 
     def test_keeps_different_categories(self):
         timestamps = [
-            ExtractedTimestamp(start=100, end=120, category=SceneType.GORY,
+            ExtractedTimestamp(start=100, end=120, category=SceneType.GORE,
                              description="Fight", spoiler=False, confidence=0.8),
-            ExtractedTimestamp(start=105, end=125, category=SceneType.SEXUAL,
+            ExtractedTimestamp(start=105, end=125, category=SceneType.SEX,
                              description="Nudity", spoiler=False, confidence=0.8),
         ]
         result = _dedup_timestamps(timestamps)
@@ -279,9 +279,9 @@ class TestDedupTimestamps:
 
     def test_keeps_non_overlapping(self):
         timestamps = [
-            ExtractedTimestamp(start=100, end=120, category=SceneType.GORY,
+            ExtractedTimestamp(start=100, end=120, category=SceneType.GORE,
                              description="Fight A", spoiler=False, confidence=0.8),
-            ExtractedTimestamp(start=500, end=520, category=SceneType.GORY,
+            ExtractedTimestamp(start=500, end=520, category=SceneType.GORE,
                              description="Fight B", spoiler=False, confidence=0.8),
         ]
         result = _dedup_timestamps(timestamps)

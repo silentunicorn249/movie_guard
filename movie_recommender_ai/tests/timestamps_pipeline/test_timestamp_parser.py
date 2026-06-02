@@ -84,17 +84,17 @@ class TestExtractEmbeddedTimestamps:
         scenes = [
             Scene(
                 description="At 1:23:45, a violent fight breaks out",
-                type=SceneType.GORY,
+                type=SceneType.GORE,
                 source="test",
             ),
             Scene(
                 description="There is a nude scene",
-                type=SceneType.SEXUAL,
+                type=SceneType.SEX,
                 source="test",
             ),
             Scene(
                 description="At about 45 minutes, a character is shot",
-                type=SceneType.GORY,
+                type=SceneType.GORE,
                 source="test",
             ),
         ]
@@ -106,7 +106,7 @@ class TestExtractEmbeddedTimestamps:
         # First timestamp: 1:23:45 = 5025s
         assert timestamps[0].start == 5025 - 5  # lead buffer
         assert timestamps[0].end == 5025 + 30  # trailing buffer
-        assert timestamps[0].category == SceneType.GORY
+        assert timestamps[0].category == SceneType.GORE
         assert timestamps[0].confidence == 0.95
 
         # Second timestamp: 45 min = 2700s
@@ -120,8 +120,8 @@ class TestExtractEmbeddedTimestamps:
 
     def test_no_timestamps_found(self):
         scenes = [
-            Scene(description="A brutal fight scene", type=SceneType.GORY, source="test"),
-            Scene(description="Brief nudity", type=SceneType.SEXUAL, source="test"),
+            Scene(description="A brutal fight scene", type=SceneType.GORE, source="test"),
+            Scene(description="Brief nudity", type=SceneType.SEX, source="test"),
         ]
         timestamps, indices = extract_embedded_timestamps(scenes)
         assert timestamps == []
@@ -131,7 +131,7 @@ class TestExtractEmbeddedTimestamps:
         scenes = [
             Scene(
                 description="Around the 30-35 minute mark, there is extended nudity",
-                type=SceneType.SEXUAL,
+                type=SceneType.SEX,
                 source="test",
             ),
         ]

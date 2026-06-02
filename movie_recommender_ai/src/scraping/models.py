@@ -46,8 +46,8 @@ def validate_movie_title(title: str) -> str:
 
 
 class SceneType(str, Enum):
-    GORY = "GORY"
-    SEXUAL = "SEXUAL"
+    GORE = "GORE"
+    SEX = "SEX"
 
 class Scene(BaseModel):
     description: str

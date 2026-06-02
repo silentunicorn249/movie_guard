@@ -23,14 +23,14 @@ class ImdbScraper(BaseScraper):
             for el in violence_sections[0].css('div[class*="ipc-list-card"]'):
                 description = el.get_all_text().strip()
                 if len(description) > 20:
-                    scenes.append(Scene(description=description, type=SceneType.GORY, source=self.source_name))
+                    scenes.append(Scene(description=description, type=SceneType.GORE, source=self.source_name))
 
         sex_sections = page.css('[data-testid="sub-section-nudity"]')
         if sex_sections:
             for el in sex_sections[0].css('div[class*="ipc-list-card"]'):
                 description = el.get_all_text().strip()
                 if len(description) > 20:
-                    scenes.append(Scene(description=description, type=SceneType.SEXUAL, source=self.source_name))
+                    scenes.append(Scene(description=description, type=SceneType.SEX, source=self.source_name))
 
         return scenes
 
@@ -52,8 +52,8 @@ class ImdbScraper(BaseScraper):
                 await page.goto(url, wait_until='networkidle')
 
                 for section_id, scene_type in [
-                    ('sub-section-violence', SceneType.GORY),
-                    ('sub-section-nudity', SceneType.SEXUAL),
+                    ('sub-section-violence', SceneType.GORE),
+                    ('sub-section-nudity', SceneType.SEX),
                 ]:
                     section = await page.query_selector(f'[data-testid="{section_id}"]')
                     if section:

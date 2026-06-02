@@ -12,6 +12,6 @@ async def test_imdb_scraper_inception():
     assert isinstance(scenes, list)
     assert len(scenes) > 0, "No scenes extracted, may be blocked or scraper logic failed"
     # Basic validation
-    has_gory = any(s.type.value == "GORY" for s in scenes)
-    has_sexual = any(s.type.value == "SEXUAL" for s in scenes)
+    has_gory = any(s.type.value == "GORE" for s in scenes)
+    has_sexual = any(s.type.value == "SEX" for s in scenes)
     assert has_gory or has_sexual, "No gory or sexual scenes categorized correctly"

@@ -75,7 +75,7 @@ class TestPhase0Isolation:
 
     def test_extracts_hhmmss_from_description(self):
         scenes = [
-            Scene(description="At 1:23:45, graphic violence occurs", type=SceneType.GORY, source="imdb"),
+            Scene(description="At 1:23:45, graphic violence occurs", type=SceneType.GORE, source="imdb"),
         ]
         timestamps, indices = extract_embedded_timestamps(scenes)
 
@@ -86,7 +86,7 @@ class TestPhase0Isolation:
 
     def test_does_not_extract_when_no_timestamp(self):
         scenes = [
-            Scene(description="Brutal fight scene with blood", type=SceneType.GORY, source="test"),
+            Scene(description="Brutal fight scene with blood", type=SceneType.GORE, source="test"),
         ]
         timestamps, indices = extract_embedded_timestamps(scenes)
 
@@ -95,17 +95,17 @@ class TestPhase0Isolation:
 
     def test_returns_correct_indices_for_mixed_scenes(self):
         scenes = [
-            Scene(description="Just a fight scene", type=SceneType.GORY, source="test"),
-            Scene(description="At about 30 minutes there is nudity", type=SceneType.SEXUAL, source="test"),
-            Scene(description="A car crash happens", type=SceneType.GORY, source="test"),
-            Scene(description="Around the 90 minute mark a character dies", type=SceneType.GORY, source="test"),
+            Scene(description="Just a fight scene", type=SceneType.GORE, source="test"),
+            Scene(description="At about 30 minutes there is nudity", type=SceneType.SEX, source="test"),
+            Scene(description="A car crash happens", type=SceneType.GORE, source="test"),
+            Scene(description="Around the 90 minute mark a character dies", type=SceneType.GORE, source="test"),
         ]
         timestamps, indices = extract_embedded_timestamps(scenes)
 
         assert indices == [1, 3]
         assert len(timestamps) == 2
-        assert timestamps[0].category == SceneType.SEXUAL
-        assert timestamps[1].category == SceneType.GORY
+        assert timestamps[0].category == SceneType.SEX
+        assert timestamps[1].category == SceneType.GORE
 
 
 # ── Phase 1: Scene Location (isolated from Phase 0) ─────────────────────────
@@ -119,7 +119,7 @@ class TestPhase1Isolation:
 
     @pytest.mark.asyncio
     async def test_locates_single_scene(self, chunks, rate_limiter):
-        scenes = [Scene(description="A gunshot", type=SceneType.GORY, source="test")]
+        scenes = [Scene(description="A gunshot", type=SceneType.GORE, source="test")]
         response = {
             "matches": [
                 {"scene_index": 0, "matched_chunk_ids": [2], "confidence": 0.85, "reasoning": "Gunshot sound"}
@@ -138,7 +138,7 @@ class TestPhase1Isolation:
     @pytest.mark.asyncio
     async def test_merges_across_chunk_batches(self, rate_limiter):
         """When a scene matches in multiple chunk batches, best confidence wins."""
-        scenes = [Scene(description="A long fight", type=SceneType.GORY, source="test")]
+        scenes = [Scene(description="A long fight", type=SceneType.GORE, source="test")]
 
         # Create 12 chunks (3 batches of 5+5+2)
         all_chunks = []
@@ -188,7 +188,7 @@ class TestPhase1Isolation:
     @pytest.mark.asyncio
     async def test_provider_fallback_on_error(self, chunks, rate_limiter):
         """If first provider fails, falls back to next in chain."""
-        scenes = [Scene(description="Violence", type=SceneType.GORY, source="test")]
+        scenes = [Scene(description="Violence", type=SceneType.GORE, source="test")]
 
         failing_client = AsyncMock()
         failing_client.provider_name = "google"
@@ -229,8 +229,8 @@ class TestPhase2Isolation:
     @pytest.mark.asyncio
     async def test_extracts_from_located_scenes(self, chunks, rate_limiter):
         scenes = [
-            Scene(description="A shooting", type=SceneType.GORY, source="test"),
-            Scene(description="Nudity", type=SceneType.SEXUAL, source="test"),
+            Scene(description="A shooting", type=SceneType.GORE, source="test"),
+            Scene(description="Nudity", type=SceneType.SEX, source="test"),
         ]
         locations = [
             SceneLocation(scene_index=0, matched_chunk_ids=[1], confidence=0.9, reasoning="Found"),
@@ -239,7 +239,7 @@ class TestPhase2Isolation:
 
         extraction_response = {
             "timestamps": [{
-                "start": 310.0, "end": 350.0, "category": "GORY",
+                "start": 310.0, "end": 350.0, "category": "GORE",
                 "description": "A character is shot", "spoiler": False, "confidence": 0.85,
             }]
         }
@@ -255,7 +255,7 @@ class TestPhase2Isolation:
     async def test_skips_unlocated_scenes(self, chunks, rate_limiter):
         """Scenes with confidence=0.0 and no matched chunks are skipped."""
         scenes = [
-            Scene(description="A fight", type=SceneType.GORY, source="test"),
+            Scene(description="A fight", type=SceneType.GORE, source="test"),
         ]
         locations = [
             SceneLocation(scene_index=0, matched_chunk_ids=[], confidence=0.0, reasoning="Not found"),
@@ -277,8 +277,8 @@ class TestPhase2Isolation:
         So: groq fails on scene A → blacklisted → google picks up both scenes.
         """
         scenes = [
-            Scene(description="Fight A", type=SceneType.GORY, source="test"),
-            Scene(description="Fight B", type=SceneType.GORY, source="test"),
+            Scene(description="Fight A", type=SceneType.GORE, source="test"),
+            Scene(description="Fight B", type=SceneType.GORE, source="test"),
         ]
         locations = [
             SceneLocation(scene_index=0, matched_chunk_ids=[0], confidence=0.8, reasoning="Found"),
@@ -297,7 +297,7 @@ class TestPhase2Isolation:
         google_client.current_phase = ""
         google_client.generate = AsyncMock(return_value=LLMResponse(
             content=json.dumps({"timestamps": [{
-                "start": 610.0, "end": 650.0, "category": "GORY",
+                "start": 610.0, "end": 650.0, "category": "GORE",
                 "description": "Fight scene", "spoiler": False, "confidence": 0.8,
             }]}),
             input_tokens=100, output_tokens=50, model="test", provider="google",
@@ -325,11 +325,11 @@ class TestSpoilerPhaseIsolation:
     async def test_marks_spoilers(self, rate_limiter):
         timestamps = [
             ExtractedTimestamp(
-                start=100, end=120, category=SceneType.GORY,
+                start=100, end=120, category=SceneType.GORE,
                 description="A main character dies", spoiler=False, confidence=0.9,
             ),
             ExtractedTimestamp(
-                start=500, end=520, category=SceneType.GORY,
+                start=500, end=520, category=SceneType.GORE,
                 description="A bar fight", spoiler=False, confidence=0.8,
             ),
         ]
@@ -353,7 +353,7 @@ class TestSpoilerPhaseIsolation:
         """If spoiler API fails, original timestamps returned unchanged."""
         timestamps = [
             ExtractedTimestamp(
-                start=100, end=120, category=SceneType.GORY,
+                start=100, end=120, category=SceneType.GORE,
                 description="A fight", spoiler=False, confidence=0.9,
             ),
         ]
