@@ -12,8 +12,8 @@ services:
         - VITE_MEILISEARCH_API_KEY=${VITE_MEILISEARCH_API_KEY}
     container_name: movie_frontend
     restart: unless-stopped
-    ports:
-      - "${FRONTEND_PORT:-5173}:80"
+    expose:
+      - "80"
     # Note: NO 'depends_on' here.
     
     networks:

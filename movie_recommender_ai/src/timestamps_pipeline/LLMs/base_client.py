@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from abc import ABC, abstractmethod
@@ -5,6 +6,12 @@ from typing import TypeVar, Type, Optional
 from pydantic import BaseModel
 from .llm_cache import get_cached_llm_response, set_cached_llm_response
 from ..config import LLM_CACHE_ENABLED
+
+# Retry configuration
+MAX_RETRIES = 3
+RETRY_BASE_DELAY = 1.0  # seconds
+RETRY_MAX_DELAY = 30.0  # seconds
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -46,6 +53,43 @@ class BaseLLMClient(ABC):
     def get_available_models(self) -> list[str]:
         pass
 
+    async def _call_api_with_retry(
+        self,
+        prompt: str,
+        system_prompt: str,
+        model: str,
+        temperature: float,
+        max_tokens: int,
+        json_mode: bool,
+    ) -> "LLMResponse":
+        """Call the API with exponential backoff retry on transient errors."""
+        last_error: Optional[Exception] = None
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                return await self._call_api(
+                    prompt, system_prompt, model, temperature, max_tokens, json_mode
+                )
+            except Exception as e:
+                last_error = e
+                status_code = getattr(e, "status_code", None) or getattr(
+                    getattr(e, "response", None), "status_code", None
+                )
+                is_retryable = (
+                    status_code in RETRYABLE_STATUS_CODES
+                    or isinstance(e, (asyncio.TimeoutError, ConnectionError, OSError))
+                )
+                if not is_retryable or attempt == MAX_RETRIES:
+                    raise
+                delay = min(
+                    RETRY_BASE_DELAY * (2 ** attempt), RETRY_MAX_DELAY
+                )
+                self.logger.warning(
+                    f"[{self.provider_name}:{model}] Attempt {attempt + 1} failed "
+                    f"(status={status_code}), retrying in {delay:.1f}s: {e}"
+                )
+                await asyncio.sleep(delay)
+        raise last_error  # unreachable, but satisfies type checker
+
     async def generate(
         self,
         prompt: str,
@@ -67,7 +111,7 @@ class BaseLLMClient(ABC):
                 self.logger.info(f"[CACHE HIT] {self.provider_name}:{model}")
                 return LLMResponse(**cached)
 
-        response = await self._call_api(
+        response = await self._call_api_with_retry(
             prompt, system_prompt, model, temperature, max_tokens, json_mode
         )
 

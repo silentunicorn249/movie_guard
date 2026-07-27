@@ -75,4 +75,13 @@ export const searchService = {
   removeMovie: async (id: string) => {
     return index.deleteDocument(id);
   },
+
+  isHealthy: async (): Promise<boolean> => {
+    try {
+      const health = await client.health();
+      return health.status === "available";
+    } catch {
+      return false;
+    }
+  },
 };

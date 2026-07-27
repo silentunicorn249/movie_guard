@@ -2,7 +2,7 @@ import logging
 import os
 from typing import List
 from pydantic import BaseModel
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends, Header
 
 from .models import PipelineRequest, BackendTimestamp
 from .pipeline import run_pipeline, build_clients, build_router, run_phases, _find_subtitle_file
@@ -16,6 +16,17 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Movie Timestamp AI Pipeline", version="1.0.0")
+
+INTERNAL_API_KEY = os.getenv("INTERNAL_API_KEY")
+
+
+async def require_api_key(x_api_key: str = Header(..., alias="X-API-Key")):
+    """Dependency that validates the internal API key for protected endpoints."""
+    if not INTERNAL_API_KEY:
+        raise HTTPException(status_code=500, detail="INTERNAL_API_KEY not configured")
+    if x_api_key != INTERNAL_API_KEY:
+        raise HTTPException(status_code=403, detail="Invalid API key")
+    return x_api_key
 
 
 @app.post("/generate-timestamps", response_model=list[BackendTimestamp])
@@ -121,14 +132,14 @@ async def health():
     return {"status": "ok"}
 
 
-@app.delete("/cache/llm")
+@app.delete("/cache/llm", dependencies=[Depends(require_api_key)])
 async def delete_llm_cache():
     """Clear all LLM call cache."""
     deleted = clear_all_llm_cache()
     return {"deleted": deleted}
 
 
-@app.delete("/cache/llm/{phase}")
+@app.delete("/cache/llm/{phase}", dependencies=[Depends(require_api_key)])
 async def delete_llm_phase_cache(phase: str):
     """Clear LLM call cache for a specific phase.
 
@@ -138,14 +149,14 @@ async def delete_llm_phase_cache(phase: str):
     return {"phase": phase, "deleted": deleted}
 
 
-@app.delete("/cache/pipeline")
+@app.delete("/cache/pipeline", dependencies=[Depends(require_api_key)])
 async def delete_pipeline_cache():
     """Clear all pipeline result cache."""
     deleted = clear_pipeline_cache()
     return {"deleted": deleted}
 
 
-@app.delete("/cache/scrapers")
+@app.delete("/cache/scrapers", dependencies=[Depends(require_api_key)])
 async def delete_scraper_cache():
     """Clear all scraper cache (forces re-scraping on next run)."""
     deleted = 0

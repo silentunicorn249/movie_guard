@@ -6,8 +6,8 @@ services:
     build: .
     container_name: movie_ai
     restart: unless-stopped
-    ports:
-      - "${AI_PORT:-8000}:8000"
+    expose:
+      - "8000"
     environment:
       - GOOGLE_API_KEY=${GOOGLE_API_KEY}
       - GROQ_API_KEY=${GROQ_API_KEY}

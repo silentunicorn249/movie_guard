@@ -42,8 +42,14 @@ const movieSchemaDefinition: StrictSchemaDefinition<IMovie> = {
 };
 
 const MovieSchema = new Schema<IMovieDocument>(
-  movieSchemaDefinition as any, 
+  movieSchemaDefinition as any,
   { timestamps: true }
 );
+
+// Indexes for common query patterns
+MovieSchema.index({ processingStatus: 1 });
+MovieSchema.index({ title: 1 }, { unique: true });
+MovieSchema.index({ genres: 1 });
+MovieSchema.index({ createdAt: -1 });
 
 export const MovieModel = mongoose.model<IMovieDocument>('Movie', MovieSchema);
