@@ -1,0 +1,15 @@
+# ==========================================
+# Movie Recommender - Dev Docker Compose
+# ==========================================
+# No proxy, no HTTPS — each service exposed on its own port.
+# Usage: docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d [--build]
+
+include:
+  - path: ./movie_recommender_backend/docker-compose.yml
+    env_file: ./movie_recommender_backend/.env
+
+  - path: ./movie_recommender_frontend/docker-compose.yml
+    env_file: ./movie_recommender_frontend/.env
+
+  - path: ./movie_recommender_ai/docker-compose.yml
+    env_file: ./movie_recommender_ai/.env

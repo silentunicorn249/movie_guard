@@ -1,0 +1,27 @@
+# ==========================================
+# Dev port overrides — merged on top of docker-compose.dev.yml
+# ==========================================
+services:
+  mongo:
+    ports:
+      - "27017:27017"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  meilisearch:
+    ports:
+      - "7700:7700"
+
+  api:
+    ports:
+      - "3000:${PORT:-3000}"
+
+  frontend:
+    ports:
+      - "5173:80"
+
+  ai:
+    ports:
+      - "8000:8000"

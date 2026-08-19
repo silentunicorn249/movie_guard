@@ -1,316 +1,287 @@
-# 🎬 Movie Recommender - Docker Setup
+# Movie Recommender - Docker Setup
 
-This guide explains how to run the Movie Recommender application using Docker and Docker Compose.
+## Prerequisites
 
-## 📋 Prerequisites
+- **Docker** (v20.10+)
+- **Docker Compose** (v2.0+)
 
-- **Docker** (v20.10 or later)
-- **Docker Compose** (v2.0 or later)
+## Architecture
 
-To verify installation:
-```bash
-docker --version
-docker-compose --version
-```
+### Services
 
-## 🚀 Quick Start
-
-### 1. Configure Environment Variables
-
-Copy the example environment file and configure it:
-
-```bash
-cd /Users/mark.bassemthirdwayv.com/Desktop/projects/movie_recommender
-cp .env.example .env
-```
-
-Edit `.env` and update the following **critical** security settings:
-
-```env
-# IMPORTANT: Change these for production!
-MONGO_ROOT_PASSWORD=your_secure_mongodb_password
-REDIS_PASSWORD=your_secure_redis_password
-MEILI_MASTER_KEY=your_secure_meilisearch_master_key
-
-# Generate MeiliSearch key with:
-# openssl rand -base64 32
-```
-
-### 2. Generate MeiliSearch Public Search Key
-
-After starting the services (see step 3), you'll need to generate a public search-only API key for the frontend:
-
-```bash
-# Start services first
-docker-compose up -d
-
-# Generate public search key (run from backend directory)
-cd movie_recommender_backend
-npm run generate-search-key
-
-# Copy the generated key to .env as VITE_MEILISEARCH_API_KEY
-# Then rebuild frontend:
-docker-compose up -d --build frontend
-```
-
-### 3. Start All Services
-
-```bash
-# Build and start all containers
-docker-compose up -d
-
-# View logs
-docker-compose logs -f
-
-# View logs for specific service
-docker-compose logs -f frontend
-docker-compose logs -f api
-```
-
-### 4. Access the Application
-
-- **Frontend**: http://localhost:5173
-- **Backend API**: http://localhost:3000
-- **MeiliSearch**: http://localhost:7700
-
-## 🛠️ Management Commands
-
-### View Running Containers
-```bash
-docker-compose ps
-```
-
-### Stop All Services
-```bash
-docker-compose down
-```
-
-### Stop and Remove All Data (⚠️ Destructive)
-```bash
-docker-compose down -v
-```
-
-### Rebuild Services
-```bash
-# Rebuild all
-docker-compose up -d --build
-
-# Rebuild specific service
-docker-compose up -d --build frontend
-docker-compose up -d --build api
-```
-
-### View Logs
-```bash
-# All services
-docker-compose logs -f
-
-# Specific service
-docker-compose logs -f api
-docker-compose logs -f frontend
-docker-compose logs -f mongo
-```
-
-### Execute Commands in Containers
-```bash
-# Access backend shell
-docker-compose exec api sh
-
-# Access frontend shell
-docker-compose exec frontend sh
-
-# Access MongoDB shell
-docker-compose exec mongo mongosh
-```
-
-## 🏗️ Architecture
-
-The application consists of the following services:
-
-### Backend Services
-- **mongo** - MongoDB database (port 27017)
-- **redis** - Redis queue (port 6379)
-- **meilisearch** - MeiliSearch engine (port 7700)
-- **api** - Node.js/Express API server (port 3000)
-- **worker** - Background job processor
-
-### Frontend Service
-- **frontend** - React app served by nginx (port 5173→80)
+| Service | Container | Internal Port | Dev Host Port |
+|---------|-----------|---------------|---------------|
+| MongoDB | movie_mongo | 27017 | 27017 |
+| Redis | movie_redis | 6379 | 6379 |
+| MeiliSearch | movie_search | 7700 | 7700 |
+| Backend API | movie_api | 3000 | 3000 |
+| BullMQ Worker | movie_worker | — | — |
+| AI Service | movie_ai | 8000 | 8000 |
+| Frontend (nginx) | movie_frontend | 80 | 5173 |
+| Reverse Proxy | movie_proxy | 80/443 | 80/443 |
 
 All services communicate via the `movie_network` bridge network.
 
-## 🔒 Security Features
+### Compose Files
 
-### Docker Security Hardening
+| File | Purpose |
+|------|---------|
+| `docker-compose.yml` | **Production** — includes reverse proxy with TLS |
+| `docker-compose.dev.yml` | **Development** — no proxy, services only |
+| `docker-compose.dev.ports.yml` | **Development** — exposes all ports to host (merged on top of dev.yml) |
+| `movie_recommender_backend/docker-compose.yml` | Backend services (mongo, redis, meilisearch, api, worker) |
+| `movie_recommender_frontend/docker-compose.yml` | Frontend service |
+| `movie_recommender_ai/docker-compose.yml` | AI pipeline service |
+| `proxy/docker-compose.yml` | Nginx reverse proxy (production only) |
 
-✅ **Non-root users**: All containers run as non-root users
-✅ **Multi-stage builds**: Minimal production images
-✅ **No secrets in images**: Secrets passed via environment variables
-✅ **Health checks**: Automatic container health monitoring
-✅ **Resource limits**: Prevent resource exhaustion
-✅ **Security headers**: nginx configured with security headers
-✅ **Read-only filesystems**: Where applicable
+## Environment Files
 
-### Network Security
-- Services isolated in private Docker network
-- Only necessary ports exposed to host
-- CORS configured for frontend origin
+Three `.env` files are required, one per service directory:
 
-## 📊 Monitoring
+### `movie_recommender_backend/.env`
 
-### Check Service Health
-```bash
-# Check all containers
-docker-compose ps
+```env
+PORT=3000
+NODE_ENV=development
 
-# Inspect specific service health
-docker inspect movie_api | grep -A 10 Health
+# MongoDB
+MONGO_HOST=localhost
+MONGO_PORT=27017
+MONGO_DB_NAME=movie_db
+MONGO_USERNAME=root
+MONGO_PASSWORD=<your-password>
+
+# Redis
+REDIS_HOST=localhost
+REDIS_PORT=6379
+REDIS_PASSWORD=<your-password>
+
+# MeiliSearch
+MEILI_HOST=localhost
+MEILI_PORT=7700
+MEILI_MASTER_KEY=<your-master-key>       # generate: openssl rand -base64 32
+MEILI_MAX_INDEXING_MEMORY=256Mb
 ```
 
-### Resource Usage
-```bash
-# View resource consumption
-docker stats
+### `movie_recommender_frontend/.env`
 
-# View specific container
-docker stats movie_api
+```env
+VITE_API_BASE_URL=http://localhost:3000
+VITE_MEILISEARCH_HOST=http://localhost:7700
+VITE_MEILISEARCH_API_KEY=<public-search-key>   # generated after first start (see below)
 ```
 
-## 🐛 Troubleshooting
+### `movie_recommender_ai/.env`
 
-### Services Won't Start
-
-1. **Check environment variables**:
-   ```bash
-   docker-compose config
-   ```
-
-2. **View error logs**:
-   ```bash
-   docker-compose logs api
-   ```
-
-3. **Verify ports aren't in use**:
-   ```bash
-   lsof -i :3000   # API
-   lsof -i :5173   # Frontend
-   lsof -i :27017  # MongoDB
-   ```
-
-### Database Connection Issues
-
-```bash
-# Test MongoDB connection
-docker-compose exec mongo mongosh
-
-# Check MongoDB logs
-docker-compose logs mongo
+```env
+GOOGLE_API_KEY=<your-key>
+GROQ_API_KEY=<your-key>
+OPENROUTER_API=<your-key>
+SUBDL_KEY=<your-key>
 ```
 
-### Frontend Can't Connect to API
+## Quick Start (Development)
 
-1. Verify API is healthy:
-   ```bash
-   curl http://localhost:3000/health
-   ```
+### 1. Set up environment files
 
-2. Check CORS configuration in backend
-3. Verify `VITE_API_BASE_URL` in `.env`
+Create the three `.env` files listed above with your credentials.
 
-### MeiliSearch Issues
+### 2. Start all services
 
 ```bash
-# Check MeiliSearch health
-curl http://localhost:7700/health
-
-# Verify master key is set
-docker-compose logs meilisearch
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d --build
 ```
 
-## 🔄 Development vs Production
+### 3. Generate MeiliSearch public search key
 
-### Development Mode
-
-For development with hot reload, run services locally:
+After services are healthy:
 
 ```bash
-# Backend (from movie_recommender_backend/)
-npm run dev
-
-# Frontend (from movie_recommender_frontend/)
-npm run dev
+cd movie_recommender_backend
+npm run generate-key
 ```
 
-### Production Mode
-
-Use Docker Compose for production deployment:
+Copy the output key into `movie_recommender_frontend/.env` as `VITE_MEILISEARCH_API_KEY`, then rebuild the frontend:
 
 ```bash
-# Set production environment
-echo "NODE_ENV=production" >> .env
-
-# Start services
-docker-compose up -d
-
-# Monitor
-docker-compose logs -f
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d --build frontend
 ```
 
-## 📦 Data Persistence
+### 4. Access services
 
-Data is persisted in Docker volumes:
+| Service | URL |
+|---------|-----|
+| Frontend | http://localhost:5173 |
+| Backend API | http://localhost:3000 |
+| MeiliSearch | http://localhost:7700 |
+| AI Service | http://localhost:8000 |
 
-- **mongo_data**: MongoDB database files
-- **redis_data**: Redis persistence files  
-- **meili_data**: MeiliSearch index data
+## Production Setup
 
-### Backup Data
+Production uses the reverse proxy with TLS termination.
+
+### 1. Provide SSL certificates
+
+Place your certificates in `proxy/certs/`:
+
+```
+proxy/certs/fullchain.pem
+proxy/certs/privkey.pem
+```
+
+### 2. Update frontend env for production
+
+In `movie_recommender_frontend/.env`, update URLs to go through the proxy:
+
+```env
+VITE_API_BASE_URL=https://your-domain.com/api
+VITE_MEILISEARCH_HOST=https://your-domain.com/search
+```
+
+> **Note:** You will need to add a `/search/` location block in `proxy/nginx.conf` to proxy MeiliSearch requests, since it is not currently configured.
+
+### 3. Start with proxy
+
 ```bash
-# Backup MongoDB
-docker-compose exec mongo mongodump --out /tmp/backup
+docker compose up -d --build
+```
+
+The proxy routes:
+- `/` → frontend
+- `/api/` → backend API
+- `/ai/` → AI service
+
+## Management Commands (Development)
+
+### Start / Stop
+
+```bash
+# Start all services
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d --build
+
+# Stop all services (data preserved)
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml down
+
+# Stop and delete all data (volumes removed)
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml down -v
+```
+
+### Logs
+
+```bash
+# All services
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs -f
+
+# Single service
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs -f api
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs -f frontend
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs -f ai
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs -f mongo
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs -f meilisearch
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs -f worker
+```
+
+### Status
+
+```bash
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml ps
+```
+
+### Rebuild
+
+```bash
+# Rebuild all
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d --build
+
+# Rebuild a single service
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d --build api
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d --build frontend
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d --build ai
+```
+
+### Shell Access
+
+```bash
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml exec api sh
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml exec frontend sh
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml exec ai sh
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml exec mongo mongosh
+```
+
+## Data Persistence
+
+Data persists in Docker volumes:
+
+| Volume | Contents |
+|--------|----------|
+| `mongo_data` | MongoDB database |
+| `redis_data` | Redis AOF persistence |
+| `meili_data` | MeiliSearch indexes |
+| `ai_cache` | AI pipeline caches (LLM, scraper, pipeline) |
+
+### Backup MongoDB
+
+```bash
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml exec mongo mongodump --out /tmp/backup
 docker cp movie_mongo:/tmp/backup ./mongo_backup
-
-# Backup all volumes
-docker run --rm -v movie_recommender_mongo_data:/data -v $(pwd):/backup alpine tar czf /backup/mongo_backup.tar.gz /data
 ```
 
-## 🧹 Cleanup
+## Management Commands (Production)
 
-### Remove Stopped Containers
 ```bash
-docker-compose down
+# Start (requires SSL certs in proxy/certs/)
+docker compose up -d --build
+
+# Stop
+docker compose down
+
+# Logs
+docker compose logs -f
+
+# Status
+docker compose ps
 ```
 
-### Remove All Data (⚠️ Irreversible)
+## Troubleshooting
+
+### Services won't start
+
 ```bash
-docker-compose down -v
-docker system prune -a
+# Validate compose config (catches missing env vars)
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml config
+
+# Check logs for a specific service
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs api
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs worker
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs ai
 ```
 
-## 📝 Environment Variables Reference
+### Port already in use
 
-See [.env.example](.env.example) for a complete list of configuration options.
+```bash
+lsof -i :3000   # API
+lsof -i :5173   # Frontend
+lsof -i :27017  # MongoDB
+lsof -i :7700   # MeiliSearch
+lsof -i :8000   # AI
+```
 
-### Required Variables
-- `MEILI_MASTER_KEY` - MeiliSearch master key (generate with `openssl rand -base64 32`)
-- `VITE_MEILISEARCH_API_KEY` - Public search-only key (generate with script)
+### Frontend can't reach API
 
-### Optional Variables (with defaults)
-- `MONGO_PORT=27017`
-- `REDIS_PORT=6379`
-- `MEILI_PORT=7700`
-- `PORT=3000`
-- `FRONTEND_PORT=5173`
+1. Verify API is running: `curl http://localhost:3000/health`
+2. Check `VITE_API_BASE_URL` in `movie_recommender_frontend/.env` matches the exposed port
+3. Check CORS — backend defaults to `http://localhost:5173`
 
-## 🤝 Contributing
+### MeiliSearch issues
 
-When making changes:
+```bash
+curl http://localhost:7700/health
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs meilisearch
+```
 
-1. Update Dockerfiles if dependencies change
-2. Update `.env.example` if new variables are needed
-3. Test with `docker-compose up --build`
-4. Document any new requirements
+### AI service issues
 
-## 📄 License
-
-[Your License Here]
+```bash
+curl http://localhost:8000/health
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs ai
+```

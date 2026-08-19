@@ -56,4 +56,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
 ENTRYPOINT ["/usr/bin/dumb-init", "--"]
 
 # Default command
-CMD ["node", "dist/index.js"]
+CMD ["node", "dist/src/index.js"]
