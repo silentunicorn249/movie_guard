@@ -14,8 +14,8 @@ const api = axios.create({
 export const moviesApi = {
   // Get all movies
   getAll: async (): Promise<Movie[]> => {
-    const response = await api.get<Movie[]>('/movies');
-    return response.data;
+    const response = await api.get<{ data: Movie[] }>('/movies');
+    return response.data.data;
   },
 
   // Get movie by ID
