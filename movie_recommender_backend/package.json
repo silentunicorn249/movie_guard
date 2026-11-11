@@ -17,7 +17,9 @@
     "test:scraper": "ts-node tests/sceneScraper.test.ts",
     "test:scraper:kids": "ts-node tests/scraping/kidsInMind.test.ts",
     "test:scraper:imdb": "ts-node tests/scraping/imdb.test.ts",
-    "test:scraper:dtdd": "ts-node tests/scraping/doesthedogdie.test.ts"
+    "test:scraper:dtdd": "ts-node tests/scraping/doesthedogdie.test.ts",
+    "test:tmdb": "ts-node tests/tmdb.test.ts",
+    "db:backfill-posters": "ts-node src/scripts/backfill-posters.ts"
   },
   "keywords": [],
   "author": "",

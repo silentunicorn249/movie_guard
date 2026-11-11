@@ -3,6 +3,7 @@ import { IMovie, MovieModel } from "../schemas/Movie";
 import { aiQueue, AI_JOB_OPTIONS } from "../services/queue";
 import { ITimestamp } from "../schemas/Timestamp";
 import { searchService } from "../services/search";
+import { fetchPosterByImdbId } from "../services/tmdb";
 
 // --- CREATE ---
 export const createMovie = async (req: Request, res: Response) => {
@@ -10,7 +11,13 @@ export const createMovie = async (req: Request, res: Response) => {
     // 1. Explicitly type the body
     const movieData: IMovie = req.body;
 
-    // 2. Create and Save (Mongoose validates all 'required' fields and types here)
+    // 2. Fetch poster from TMDB if imdbId is provided
+    if (movieData.imdbId && !movieData.posterUrl) {
+      const posterUrl = await fetchPosterByImdbId(movieData.imdbId);
+      if (posterUrl) movieData.posterUrl = posterUrl;
+    }
+
+    // 3. Create and Save (Mongoose validates all 'required' fields and types here)
     const newMovie = await MovieModel.create(movieData);
     searchService
       .addMovie(newMovie)

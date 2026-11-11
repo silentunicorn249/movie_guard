@@ -65,9 +65,13 @@ export const MovieDetailPage: React.FC = () => {
         <div className="movie-detail-page">
             <div className="movie-detail-container">
                 <div className="movie-poster-large">
-                    <div className="movie-poster-placeholder-large">
-                        <span className="movie-letter-large">{movie.title[0]}</span>
-                    </div>
+                    {movie.posterUrl ? (
+                        <img src={movie.posterUrl} alt={movie.title} className="movie-poster-img-large" />
+                    ) : (
+                        <div className="movie-poster-placeholder-large">
+                            <span className="movie-letter-large">{movie.title[0]}</span>
+                        </div>
+                    )}
                 </div>
 
                 <div className="movie-info-section">

@@ -16,6 +16,8 @@ export interface Timestamp {
 export interface Movie {
   _id: string;
   title: string;
+  imdbId?: string;
+  posterUrl?: string;
   director: string;
   releaseDate: string;
   genres: string[];

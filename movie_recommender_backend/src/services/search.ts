@@ -51,7 +51,7 @@ export const searchService = {
     const document = {
       id: movie._id.toString(), // Required: Must be a string
       title: movie.title,
-      poster: movie.poster, // For the UI Card
+      poster: movie.posterUrl, // For the UI Card
       year: movie.releaseYear, // For the UI Card context
     };
 

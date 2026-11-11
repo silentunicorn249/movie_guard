@@ -5,6 +5,7 @@ import { ITimestamp, TimestampSchema } from './Timestamp';
 export interface IMovie {
   title: string;
   imdbId?: string;
+  posterUrl?: string;
   director: string;
   releaseDate: Date;
   genres: string[];
@@ -26,6 +27,7 @@ const movieSchemaDefinition: StrictSchemaDefinition<IMovie> = {
     match: /^tt\d{7,10}$/,
     trim: true,
   },
+  posterUrl: { type: String, required: false },
   director: { type: String, required: true },
   releaseDate: { type: Date, required: true },
   genres: { type: [String], required: true, default: [] },

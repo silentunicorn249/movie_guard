@@ -29,9 +29,13 @@ export const MovieCard: React.FC<MovieCardProps> = ({ movie }) => {
     return (
         <Link to={`/movies/${movie._id}`} className="movie-card">
             <div className="movie-poster">
-                <div className="movie-poster-placeholder">
-                    <span className="movie-letter">{movie.title[0]}</span>
-                </div>
+                {movie.posterUrl ? (
+                    <img src={movie.posterUrl} alt={movie.title} className="movie-poster-img" />
+                ) : (
+                    <div className="movie-poster-placeholder">
+                        <span className="movie-letter">{movie.title[0]}</span>
+                    </div>
+                )}
                 {movie.processingStatus !== 'IDLE' && movie.processingStatus !== 'COMPLETED' && (
                     <div className="processing-badge">{getProcessingBadge()}</div>
                 )}
