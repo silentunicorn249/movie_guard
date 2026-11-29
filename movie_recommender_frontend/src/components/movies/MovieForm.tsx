@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
+import { isAxiosError } from 'axios';
 import { useForm } from 'react-hook-form';
 import { Button } from '../common/Button';
-import type { MovieFormData } from '../../types';
+import type { ApiError, MovieFormData } from '../../types';
 import './MovieForm.css';
+
+type MovieFormValues = Omit<MovieFormData, 'genres'> & { genres: string };
 
 interface MovieFormProps {
     initialData?: Partial<MovieFormData>;
@@ -24,18 +27,19 @@ export const MovieForm: React.FC<MovieFormProps> = ({
         register,
         handleSubmit,
         formState: { errors },
-    } = useForm<MovieFormData>({
-        defaultValues: initialData || {
+    } = useForm<MovieFormValues>({
+        defaultValues: {
             title: '',
             director: '',
             releaseDate: '',
-            genres: [],
             rating: 0,
             isAvailable: true,
+            ...initialData,
+            genres: initialData?.genres?.join(', ') ?? '',
         },
     });
 
-    const onFormSubmit = async (data: MovieFormData) => {
+    const onFormSubmit = async (data: MovieFormValues) => {
         try {
             setLoading(true);
             setError(null);
@@ -43,15 +47,14 @@ export const MovieForm: React.FC<MovieFormProps> = ({
             // Parse genres from comma-separated string
             const formData = {
                 ...data,
-                genres: typeof data.genres === 'string'
-                    ? (data.genres as any).split(',').map((g: string) => g.trim()).filter(Boolean)
-                    : data.genres,
+                genres: data.genres.split(',').map((genre) => genre.trim()).filter(Boolean),
                 rating: Number(data.rating),
             };
 
             await onSubmit(formData);
-        } catch (err: any) {
-            setError(err.response?.data?.message || 'Failed to save movie');
+        } catch (err) {
+            const error = isAxiosError<ApiError>(err) ? err.response?.data : undefined;
+            setError(error?.message || 'Failed to save movie');
         } finally {
             setLoading(false);
         }

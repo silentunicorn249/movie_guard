@@ -1,28 +1,30 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
+import { isAxiosError } from 'axios';
 import { moviesApi } from '../services/api';
-import type { Movie } from '../types';
+import type { ApiError, Movie } from '../types';
 
 export const useMovies = () => {
   const [movies, setMovies] = useState<Movie[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchMovies = async () => {
+  const fetchMovies = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
       const data = await moviesApi.getAll();
       setMovies(data);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to fetch movies');
+    } catch (err) {
+      const error = isAxiosError<ApiError>(err) ? err.response?.data : undefined;
+      setError(error?.message || 'Failed to fetch movies');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchMovies();
-  }, []);
+  }, [fetchMovies]);
 
   return { movies, loading, error, refetch: fetchMovies };
 };
@@ -32,7 +34,7 @@ export const useMovie = (id: string | undefined) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchMovie = async () => {
+  const fetchMovie = useCallback(async () => {
     if (!id) return;
 
     try {
@@ -40,16 +42,17 @@ export const useMovie = (id: string | undefined) => {
       setError(null);
       const data = await moviesApi.getById(id);
       setMovie(data);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to fetch movie');
+    } catch (err) {
+      const error = isAxiosError<ApiError>(err) ? err.response?.data : undefined;
+      setError(error?.message || 'Failed to fetch movie');
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
   useEffect(() => {
     fetchMovie();
-  }, [id]);
+  }, [fetchMovie]);
 
   return { movie, loading, error, refetch: fetchMovie };
 };

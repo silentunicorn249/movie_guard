@@ -21,8 +21,8 @@ export const useSearch = (query: string, debounceMs: number = 300) => {
       try {
         const data = await searchMovies(query);
         setResults(data);
-      } catch (err: any) {
-        setError(err.message || 'Search failed');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Search failed');
         setResults([]);
       } finally {
         setLoading(false);

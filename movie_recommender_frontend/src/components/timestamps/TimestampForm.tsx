@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
+import { isAxiosError } from 'axios';
 import { useForm } from 'react-hook-form';
 import { Button } from '../common/Button';
-import type { TimestampFormData, TimestampCategory } from '../../types';
+import type { ApiError, TimestampFormData, TimestampCategory } from '../../types';
 import './TimestampForm.css';
 
 interface TimestampFormProps {
@@ -41,9 +42,10 @@ export const TimestampForm: React.FC<TimestampFormProps> = ({ onSubmit, onCancel
             };
 
             await onSubmit(formData);
-        } catch (err: any) {
-            const errorMsg = err.response?.data?.message || 'Failed to add timestamp';
-            const conflict = err.response?.data?.conflict;
+        } catch (err) {
+            const error = isAxiosError<ApiError>(err) ? err.response?.data : undefined;
+            const errorMsg = error?.message || 'Failed to add timestamp';
+            const conflict = error?.conflict;
 
             if (conflict) {
                 setError(`${errorMsg}\n\nConflicting timestamp: ${conflict.start}s - ${conflict.end}s (${conflict.category}): ${conflict.description}`);

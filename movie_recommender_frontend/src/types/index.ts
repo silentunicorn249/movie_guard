@@ -50,7 +50,7 @@ export interface TimestampFormData {
 // API Response Types
 export interface ApiError {
   message: string;
-  errors?: Record<string, any>;
+  errors?: unknown;
   conflict?: Timestamp;
 }
 
