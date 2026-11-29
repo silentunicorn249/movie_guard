@@ -1,7 +1,7 @@
 # ==========================================
 # Stage 1: Install dependencies with uv
 # ==========================================
-FROM python:3.11-slim AS builder
+FROM python:3.11-slim-bookworm AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
@@ -14,7 +14,7 @@ RUN uv sync --frozen --no-dev --no-editable
 # ==========================================
 # Stage 2: Production Runtime
 # ==========================================
-FROM python:3.11-slim
+FROM python:3.11-slim-bookworm
 
 # Install system deps needed at runtime (playwright browsers need these)
 RUN apt-get update && \
@@ -37,11 +37,12 @@ COPY --from=builder /app/.venv /app/.venv
 # Copy source code
 COPY src/ ./src/
 
-# Install playwright browsers
+# Share browser binaries between the build user and the runtime user.
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN /app/.venv/bin/python -m playwright install chromium
 
-# Set ownership
-RUN chown -R appuser:appuser /app
+# Keep runtime data writable by the application user.
+RUN install -d -o appuser -g appuser /app/.cache /app/subtitles
 
 USER appuser
 
@@ -50,6 +51,6 @@ ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/docs')"
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"
 
 CMD ["uvicorn", "src.timestamps_pipeline.api:app", "--host", "0.0.0.0", "--port", "8000"]

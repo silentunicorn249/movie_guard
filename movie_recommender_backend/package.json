@@ -10,6 +10,7 @@
     "import:cache": "ts-node src/scripts/import-cached-timestamps.ts",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "db:sync-search": "ts-node src/scripts/sync-search.ts",
+    "db:seed-demo": "ts-node src/scripts/seed-demo.ts",
     "download": "ts-node src/services/standaloneExample.ts",
     "generate-key": "ts-node src/scripts/generate-search-key.ts",
     "test:subtitles": "ts-node tests/subtitle-downloader.test.ts",

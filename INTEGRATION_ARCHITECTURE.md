@@ -647,7 +647,7 @@ api    → mongo:27017         MongoDB CRUD
 api    → redis:6379          BullMQ job enqueue
 api    → meilisearch:7700    Search indexing
 frontend → api:${PORT}       REST API calls (via VITE_API_BASE_URL)
-frontend → meilisearch:7700  Client-side search (via VITE_MEILISEARCH_HOST)
+frontend → api:3000         Search through the movies API
 ```
 
 All services communicate via the shared `movie_network` Docker bridge network using container DNS names.
@@ -721,8 +721,6 @@ The AI service has an application-level health endpoint (`GET /health`) used by 
 | Variable | Example | Purpose |
 |----------|---------|---------|
 | `VITE_API_BASE_URL` | `http://localhost:3000/api` | Backend API URL (baked into build) |
-| `VITE_MEILISEARCH_HOST` | `http://localhost:7700` | MeiliSearch URL (baked into build) |
-| `VITE_MEILISEARCH_API_KEY` | `generated-public-key` | MeiliSearch public search key |
 
 ---
 

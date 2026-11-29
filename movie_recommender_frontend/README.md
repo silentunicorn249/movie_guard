@@ -1,6 +1,6 @@
 # Movie Recommender Frontend
 
-A modern React + TypeScript frontend for the Movie Recommender application with MeiliSearch instant search integration.
+A modern React + TypeScript frontend for the Movie Recommender application with instant search through the backend API.
 
 ## Features
 
@@ -13,12 +13,11 @@ A modern React + TypeScript frontend for the Movie Recommender application with 
 
 ## Tech Stack
 
-- **React 18** - UI framework
+- **React 19** - UI framework
 - **TypeScript** - Type safety
 - **Vite** - Build tool
 - **React Router v6** - Routing
 - **Axios** - HTTP client
-- **MeiliSearch JS SDK** - Instant search
 - **React Hook Form** - Form management
 - **date-fns** - Date formatting
 
@@ -34,20 +33,12 @@ A modern React + TypeScript frontend for the Movie Recommender application with 
 
 ```bash
 # Install dependencies
-npm install
+npm ci
 ```
 
 ### Environment Variables
 
-The `.env` file is already configured with:
-
-```env
-VITE_API_BASE_URL=http://localhost:3000
-VITE_MEILISEARCH_HOST=http://localhost:7700
-VITE_MEILISEARCH_API_KEY=<your_generated_key>
-```
-
-The MeiliSearch API key was generated using the backend script.
+Copy `.env.example` to `.env`. The template sets `VITE_API_BASE_URL=http://localhost:3000` for development. Use `/api` for a same-origin production deployment.
 
 ### Development
 

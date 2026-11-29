@@ -18,22 +18,18 @@ A full-stack movie recommendation application with content warning timestamps, p
 - Docker Compose (v2.20+)
 
 ### Setup
+
+From the repository root, copy each service's example environment file and start the development stack.
+
 ```bash
-# 1. Configure environment
-cp .env.example .env
-# Edit .env and set secure passwords
-
-# 2. Start all services
-docker-compose up -d
-
-# 3. Generate MeiliSearch search key (after services start)
-cd movie_recommender_backend
-npm run generate-search-key
-# Copy the key to .env as VITE_MEILISEARCH_API_KEY
-
-# 4. Rebuild frontend with search key
-docker-compose up -d --build frontend
+cp movie_recommender_backend/.env.example movie_recommender_backend/.env
+cp movie_recommender_frontend/.env.example movie_recommender_frontend/.env
+cp movie_recommender_ai/.env.example movie_recommender_ai/.env
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up --build --wait
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml exec -T api node dist/src/scripts/seed-demo.js
 ```
+
+Search for **Movie Guard Demo** and open its detail page to see the sample warning.
 
 ### Access
 - **Frontend**: http://localhost:5173
@@ -52,14 +48,14 @@ For detailed Docker setup instructions, see [DOCKER_SETUP.md](DOCKER_SETUP.md)
 ### Backend
 ```bash
 cd movie_recommender_backend
-npm install
+npm ci
 npm run dev
 ```
 
 ### Frontend
 ```bash
 cd movie_recommender_frontend
-npm install
+npm ci
 npm run dev
 ```
 

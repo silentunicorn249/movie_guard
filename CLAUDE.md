@@ -235,18 +235,18 @@ Tests live in `tests/timestamps_pipeline/`. Key pattern: **phase isolation testi
 ### Frontend Patterns
 - React Router v6 with Layout outlet pattern
 - React Hook Form for movie/timestamp forms
-- MeiliSearch client-side search with public API key
+- Movie search through the backend API
 - Axios for backend API calls
 
 ## Infrastructure
 - **MongoDB**: Primary data store (port 27017)
 - **Redis**: BullMQ job queue backend (port 6379)
-- **MeiliSearch**: Search engine (port 7700), requires generated public key for frontend
+- **MeiliSearch**: Search engine (port 7700), queried by the backend
 - All services orchestrated via root `docker-compose.yml`
 
 ## Environment Variables
 - Backend `.env`: `MONGO_HOST`, `MONGO_PORT`, `MONGO_DB_NAME`, `REDIS_HOST`, `REDIS_PORT`, `MEILISEARCH_HOST`, `MEILISEARCH_API_KEY`, `PORT`
-- Frontend `.env`: `VITE_MEILISEARCH_API_KEY`, `VITE_MEILISEARCH_HOST`
+- Frontend `.env`: `VITE_API_BASE_URL`
 - Python `.env`: `GOOGLE_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API`
 
 ## Claude Code Utility Scripts

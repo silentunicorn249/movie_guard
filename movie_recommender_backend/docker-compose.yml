@@ -84,6 +84,7 @@ services:
     environment:
       - PORT=${PORT}
       - CORS_ORIGIN=${CORS_ORIGIN:-http://localhost:5173}
+      - TMDB_API_KEY=${TMDB_API_KEY:-}
       - MONGO_DB_NAME=${MONGO_DB_NAME:?MONGO_DB_NAME is required}
       - MONGO_HOST=mongo
       - MONGO_PORT=27017
@@ -144,6 +145,12 @@ services:
       meilisearch:
         condition: service_healthy
     command: node dist/src/services/worker.js
+    healthcheck:
+      test: ["CMD", "pidof", "node"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
     networks:
       - movie_network
     deploy:

@@ -7,9 +7,7 @@ services:
     build:
       context: .
       args:
-        - VITE_API_BASE_URL=${VITE_API_BASE_URL}
-        - VITE_MEILISEARCH_HOST=${VITE_MEILISEARCH_HOST}
-        - VITE_MEILISEARCH_API_KEY=${VITE_MEILISEARCH_API_KEY}
+        - VITE_API_BASE_URL=${VITE_API_BASE_URL:-/api}
     container_name: movie_frontend
     restart: unless-stopped
     expose:
@@ -19,7 +17,7 @@ services:
     networks:
       - movie_network
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--spider", "http://localhost/"]
+      test: ["CMD", "wget", "--no-verbose", "--spider", "http://127.0.0.1/"]
       interval: 30s
       timeout: 3s
       retries: 3

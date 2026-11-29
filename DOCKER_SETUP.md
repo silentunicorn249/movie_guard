@@ -3,7 +3,8 @@
 ## Prerequisites
 
 - **Docker** (v20.10+)
-- **Docker Compose** (v2.0+)
+- **Docker Compose** (v2.20+) with the `include` feature
+- **Node.js** 20.19+ for the smoke-test script
 
 ## Architecture
 
@@ -34,80 +35,29 @@ All services communicate via the `movie_network` bridge network.
 | `movie_recommender_ai/docker-compose.yml` | AI pipeline service |
 | `proxy/docker-compose.yml` | Nginx reverse proxy (production only) |
 
-## Environment Files
+## Environment files
 
-Three `.env` files are required, one per service directory:
-
-### `movie_recommender_backend/.env`
-
-```env
-PORT=3000
-NODE_ENV=development
-
-# MongoDB
-MONGO_HOST=localhost
-MONGO_PORT=27017
-MONGO_DB_NAME=movie_db
-MONGO_USERNAME=root
-MONGO_PASSWORD=<your-password>
-
-# Redis
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_PASSWORD=<your-password>
-
-# MeiliSearch
-MEILI_HOST=localhost
-MEILI_PORT=7700
-MEILI_MASTER_KEY=<your-master-key>       # generate: openssl rand -base64 32
-MEILI_MAX_INDEXING_MEMORY=256Mb
-```
-
-### `movie_recommender_frontend/.env`
-
-```env
-VITE_API_BASE_URL=http://localhost:3000
-VITE_MEILISEARCH_HOST=http://localhost:7700
-VITE_MEILISEARCH_API_KEY=<public-search-key>   # generated after first start (see below)
-```
-
-### `movie_recommender_ai/.env`
-
-```env
-GOOGLE_API_KEY=<your-key>
-GROQ_API_KEY=<your-key>
-OPENROUTER_API=<your-key>
-SUBDL_KEY=<your-key>
-```
-
-## Quick Start (Development)
-
-### 1. Set up environment files
-
-Create the three `.env` files listed above with your credentials.
-
-### 2. Start all services
+Copy the three checked-in templates to service-local `.env` files. Run the commands in this guide from the repository root.
 
 ```bash
-docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d --build
+cp movie_recommender_backend/.env.example movie_recommender_backend/.env
+cp movie_recommender_frontend/.env.example movie_recommender_frontend/.env
+cp movie_recommender_ai/.env.example movie_recommender_ai/.env
 ```
 
-### 3. Generate MeiliSearch public search key
+The backend template contains credentials for local development. Use your own MongoDB, Redis, and MeiliSearch credentials for production. Use URI-safe MongoDB credentials for the current backend connection configuration. The frontend calls the backend for search and needs only `VITE_API_BASE_URL`. For tools that connect directly to MeiliSearch, the optional key-generation command is `npm --prefix movie_recommender_backend run generate-key` after installing the backend dependencies.
 
-After services are healthy:
+AI provider and subtitle keys can be blank for the demo. Configure provider keys in the AI `.env` to run live analysis. Set `TMDB_API_KEY` in the backend `.env` to enable poster lookups.
+
+## Development quick start
 
 ```bash
-cd movie_recommender_backend
-npm run generate-key
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up --build --wait
+docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml exec -T api node dist/src/scripts/seed-demo.js
+node scripts/smoke-test.mjs
 ```
 
-Copy the output key into `movie_recommender_frontend/.env` as `VITE_MEILISEARCH_API_KEY`, then rebuild the frontend:
-
-```bash
-docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d --build frontend
-```
-
-### 4. Access services
+The seed inserts one fictional movie with a sample warning and indexes it for search. The smoke test checks the API and AI health endpoints, finds the movie through search, fetches its warning, and checks that the frontend serves the movie's route. You can also open the frontend and search for **Movie Guard Demo**.
 
 | Service | URL |
 |---------|-----|
@@ -116,40 +66,13 @@ docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up -d -
 | MeiliSearch | http://localhost:7700 |
 | AI Service | http://localhost:8000 |
 
-## Production Setup
+## Production setup
 
-Production uses the reverse proxy with TLS termination.
+1. Put your TLS certificate at `proxy/certs/fullchain.pem` and its private key at `proxy/certs/privkey.pem`.
+2. Set `VITE_API_BASE_URL=/api` in the frontend `.env` and replace the example backend credentials.
+3. Start the stack with `docker compose up -d --build`.
 
-### 1. Provide SSL certificates
-
-Place your certificates in `proxy/certs/`:
-
-```
-proxy/certs/fullchain.pem
-proxy/certs/privkey.pem
-```
-
-### 2. Update frontend env for production
-
-In `movie_recommender_frontend/.env`, update URLs to go through the proxy:
-
-```env
-VITE_API_BASE_URL=https://your-domain.com/api
-VITE_MEILISEARCH_HOST=https://your-domain.com/search
-```
-
-> **Note:** You will need to add a `/search/` location block in `proxy/nginx.conf` to proxy MeiliSearch requests, since it is not currently configured.
-
-### 3. Start with proxy
-
-```bash
-docker compose up -d --build
-```
-
-The proxy routes:
-- `/` → frontend
-- `/api/` → backend API
-- `/ai/` → AI service
+The reverse proxy serves the frontend at `/` and the API at `/api/`. The frontend sends searches to `/api/movies/search`. The existing AI proxy route is `/ai/`.
 
 ## Management Commands (Development)
 

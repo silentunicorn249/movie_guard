@@ -27,11 +27,11 @@ async function generateSearchKey() {
     const health = await client.health();
     console.log('✅ Connected to MeiliSearch:', health);
 
-    // Create a public search-only API key
+    // Create a search-only API key for external clients
     console.log('\n🔑 Generating public search-only API key...');
     
     const key = await client.createKey({
-      description: 'Public search-only key for frontend',
+      description: 'Search-only key for the movies index',
       actions: ['search'], // Only allow search action
       indexes: ['movies'], // Only allow searching the movies index
       expiresAt: null, // Never expires
@@ -39,8 +39,8 @@ async function generateSearchKey() {
 
     console.log('\n✅ Public API Key Generated Successfully!\n');
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
-    console.log('📝 Copy this key to your frontend .env file:\n');
-    console.log(`VITE_MEILISEARCH_API_KEY=${key.key}`);
+    console.log('Search key for tools that query MeiliSearch directly:\n');
+    console.log(key.key);
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
     
     console.log('🔒 Key Details:');
