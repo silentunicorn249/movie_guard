@@ -2,6 +2,7 @@ import pytest
 from src.scraping.subtitle_scraper.subtitle_getter import get_subtitles
 from src.scraping.models import ScraperOptions
 
+@pytest.mark.integration
 @pytest.mark.asyncio
 async def test_subtitle_getter_aggregation():
     options = ScraperOptions(movie_title="Inception", imdb_id="tt1375666")

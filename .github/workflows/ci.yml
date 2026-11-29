@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: movie_recommender_backend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: movie_recommender_backend/package-lock.json
+      - run: npm ci
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+      - run: npm run build
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: movie_recommender_frontend
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: movie_recommender_frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: movie_recommender_ai
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v9
+        with:
+          version: '0.11.2'
+      - run: uv run --locked --python 3.11 python -m pytest tests -m 'not integration' -q
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20
+      - name: Validate Compose configuration
+        run: |
+          cp movie_recommender_backend/.env.example movie_recommender_backend/.env
+          cp movie_recommender_frontend/.env.example movie_recommender_frontend/.env
+          cp movie_recommender_ai/.env.example movie_recommender_ai/.env
+          docker compose config --quiet
+          docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml config --quiet
+      - name: Build and start the development stack
+        run: docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml up --build --wait --wait-timeout 180
+      - name: Check the demo movie flow
+        run: |
+          docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml exec -T api node dist/src/scripts/seed-demo.js
+          node scripts/smoke-test.mjs
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml logs --no-color
+      - name: Stop the CI stack
+        if: always()
+        run: docker compose -f docker-compose.dev.yml -f docker-compose.dev.ports.yml down

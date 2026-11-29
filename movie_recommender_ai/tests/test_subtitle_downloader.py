@@ -8,6 +8,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '../s
 
 from src.scraping.subtitle_scraper.subtitle_downloader import download_subtitle_async, download_subtitles_batch
 
+pytestmark = pytest.mark.integration
+
 @pytest.mark.asyncio
 async def test_subtitle_downloader():
     print('🎬 Subtitle Downloader Test Script')
